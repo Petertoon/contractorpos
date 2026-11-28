@@ -51,6 +51,12 @@
   .rerr { color: #b3261e; font-weight: 600; min-height: 18px; margin-top: 6px; }
   .rok { padding: 12px; background: #e3f4e1; border-radius: 8px; font-weight: 700; margin-top: 10px; }
   .rrow { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #e3e3e3; }
+  .pbtns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .pbtns .rbtn, .pbtns .rbtn2 { margin-top: 10px; }
+  .pgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); gap: 6px; margin-top: 8px; }
+  .pgrid img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 6px; display: block; }
+  .pq { position: relative; } .pq button { position: absolute; top: 3px; right: 3px; width: 26px; height: 26px; border-radius: 50%; border: 0; background: rgba(0,0,0,.65); color: #fff; font-size: 16px; line-height: 26px; padding: 0; }
+  #pCap { width: 100%; box-sizing: border-box; }
   @media print { .rcpt { display: none; } }
 </style>
 </head>
@@ -69,6 +75,47 @@ async function postJson(url, body) {
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || 'Something went wrong. Try again.');
   return j;
+}
+const pList = (list) => (list && list.length ? `<div style="margin-top:12px;font-size:14px"><b>You sent ${list.length} photo${list.length === 1 ? '' : 's'}:</b>
+  <div class="pgrid">${list.map((f) => `<a href="/api/public/crew/${t}/photos/${f.id}" target="_blank" rel="noopener" title="${esc(f.caption || '')}"><img src="/api/public/crew/${t}/photos/${f.id}" alt="" loading="lazy"></a>`).join('')}</div></div>` : '');
+function progressPhotos(p) {
+  if (!document.getElementById('pbox')) return;
+  let queue = [];
+  const draw = () => {
+    const box = document.getElementById('pQueue');
+    if (!queue.length) { box.innerHTML = ''; return; }
+    box.innerHTML = `<div class="pgrid">${queue.map((q, i) => `<div class="pq"><img src="${q}" alt=""><button type="button" data-rm="${i}" aria-label="Remove">×</button></div>`).join('')}</div>
+      <label>What does this show? (optional)</label><input id="pCap" maxlength="200" placeholder="Rough-in done on the east wall…">
+      <div class="rerr" id="pErr"></div>
+      <div style="display:flex;gap:8px;margin-top:8px"><button type="button" class="rbtn2" id="pClear">Cancel</button><button type="button" class="rbtn" id="pSend" style="margin:0">Send ${queue.length} photo${queue.length === 1 ? '' : 's'}</button></div>`;
+    box.onclick = (e) => { const b = e.target.closest('[data-rm]'); if (b) { queue.splice(Number(b.dataset.rm), 1); draw(); } };
+    document.getElementById('pClear').onclick = () => { queue = []; draw(); };
+    document.getElementById('pSend').onclick = async (e) => {
+      const btn = e.target, err = document.getElementById('pErr'), caption = document.getElementById('pCap').value.trim();
+      btn.disabled = true; err.textContent = '';
+      try {
+        const total = queue.length;
+        for (let i = 0; i < total; i++) {
+          btn.textContent = `Sending ${i + 1} of ${total}…`;
+          await postJson(`/api/public/crew/${t}/photos`, { photo: queue[0], caption, first: i === 0, count: total });
+          queue.shift();
+        }
+        const fresh = await (await fetch('/api/public/crew/' + encodeURIComponent(t))).json();
+        document.getElementById('pList').innerHTML = `<div class="rok">✅ Sent ${total} photo${total === 1 ? '' : 's'}. Thanks!</div>` + pList(fresh.my_photos);
+        draw();
+      } catch (x) { err.textContent = x.message + (queue.length ? ' The photos still here were not sent; tap Send to try again.' : ''); btn.disabled = false; btn.textContent = `Send ${queue.length} photo${queue.length === 1 ? '' : 's'}`; }
+    };
+  };
+  const add = async (fileList) => {
+    for (const f of [...fileList].slice(0, 20 - queue.length)) {
+      try { queue.push(await ReceiptKit.shrink(f, 1800)); } catch (x) { /* skip a file that is not a photo */ }
+    }
+    draw();
+  };
+  document.getElementById('pTake').onclick = () => document.getElementById('pCam').click();
+  document.getElementById('pChoose').onclick = () => document.getElementById('pPick').click();
+  document.getElementById('pCam').onchange = (e) => { add(e.target.files); e.target.value = ''; };
+  document.getElementById('pPick').onchange = (e) => { add(e.target.files); e.target.value = ''; };
 }
 function receipts(p) {
   const add = document.getElementById('rAdd'); if (!add) return;
@@ -121,6 +168,12 @@ function receipts(p) {
     ${p.estimates.map((e) => `<h3>Material estimate: ${esc(e.name)}</h3>${e.summary ? `<div class="muted" style="color:#555;font-size:14px;margin-bottom:6px">${esc(e.summary)}</div>` : ''}
       <table><thead><tr><th>Item</th><th style="text-align:right">Qty</th></tr></thead><tbody>${e.materials.map((m) => `<tr><td>${esc(m.name)}${m.notes ? `<small>${esc(m.notes)}</small>` : ''}</td><td class="q">${esc(m.qty)} ${esc(m.unit || '')}</td></tr>`).join('')}</tbody></table>`).join('')}
     ${p.answers.map((a) => `<h3>Notes: ${esc(a.name)}</h3>${a.thread.map((x) => `<div class="qa"><b>${esc(x.q)}</b>${esc(x.a)}</div>`).join('')}`).join('')}
+    ${p.photos_on ? `<div class="rcpt" id="pbox"><h3>📷 Progress photos</h3>
+      <div style="font-size:14px;color:#555">Show the office how the job is going. Snap a few photos and add a short note.</div>
+      <input type="file" id="pCam" accept="image/*" capture="environment" hidden><input type="file" id="pPick" accept="image/*" multiple hidden>
+      <div class="pbtns"><button type="button" class="rbtn" id="pTake">📷 Take a photo</button><button type="button" class="rbtn2" id="pChoose">🖼 Choose photos</button></div>
+      <div id="pQueue"></div>
+      <div id="pList">${pList(p.my_photos)}</div></div>` : ''}
     ${p.receipts_on ? `<div class="rcpt" id="rcpt"><h3>🧾 Receipts for this job</h3>
       <div style="font-size:14px;color:#555">Bought parts or fuel for this job? Snap the receipt and it goes straight to the office.</div>
       <button type="button" class="rbtn" id="rAdd">📸 Add a receipt</button><div id="rForm"></div>
@@ -129,6 +182,7 @@ function receipts(p) {
   </div>`;
   document.getElementById('bar').hidden = false;
   receipts(p);
+  progressPhotos(p);
   // Tap a part to tick it off while loading the truck (only on this phone).
   document.querySelectorAll('.parts tbody tr').forEach((tr) => { tr.style.cursor = 'pointer'; tr.onclick = () => tr.classList.toggle('got'); });
   history.replaceState(null, '', location.pathname + location.hash);
