@@ -231,4 +231,6 @@ Contractor's request: `;
     notify(req.user.business_id, { type: 'job', id: job.id });
     res.json({ id, source_file_id: file.id, ...data });
   }));
+
+  return { callClaude, claudeReady }; // also used to read receipts (jobcosts.js)
 };
