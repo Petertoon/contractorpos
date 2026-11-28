@@ -739,6 +739,13 @@ CREATE TABLE IF NOT EXISTS job_costs (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS job_costs_job ON job_costs(job_id);
+-- Progress photos (v1.28): crews add photos from their link (photos_on); office-only until show_customer.
+ALTER TABLE job_files ADD COLUMN IF NOT EXISTS caption TEXT;
+ALTER TABLE job_files ADD COLUMN IF NOT EXISTS show_customer BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE job_files ADD COLUMN IF NOT EXISTS sent_by_crew_id INT REFERENCES job_crews(id) ON DELETE SET NULL;
+ALTER TABLE job_files ADD COLUMN IF NOT EXISTS sent_by_name TEXT;
+CREATE INDEX IF NOT EXISTS job_files_sent_by_crew ON job_files(sent_by_crew_id) WHERE sent_by_crew_id IS NOT NULL;
+ALTER TABLE job_crews ADD COLUMN IF NOT EXISTS photos_on BOOLEAN NOT NULL DEFAULT FALSE;
 -- A crew's link can add receipts only when the office switches it on.
 ALTER TABLE job_crews ADD COLUMN IF NOT EXISTS receipts_on BOOLEAN NOT NULL DEFAULT FALSE;
 -- shared = the crew can see this block on their phone link. Off (office only) until you turn it on.
