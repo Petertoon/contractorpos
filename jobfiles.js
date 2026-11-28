@@ -20,7 +20,7 @@ module.exports = function setupJobFiles(app, { pool, wrap, fail, text, notify, l
       [req.params.id, req.user.business_id]);
     return r.rows[0] || fail(404, 'Job not found');
   }
-  const FILE_COLS = `f.id, f.job_id, f.crew_id, f.kind, f.name, f.mime, f.size_bytes, f.estimate, f.source_file_id, f.created_at, u.name AS created_by_name`;
+  const FILE_COLS = `f.id, f.job_id, f.crew_id, f.kind, f.name, f.mime, f.size_bytes, f.estimate, f.source_file_id, f.created_at, f.caption, f.show_customer, f.sent_by_name, u.name AS created_by_name`;
 
   app.get('/api/jobs/:id/files', ...J, wrap(async (req, res) => {
     const job = await jobOf(req);
