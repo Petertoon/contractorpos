@@ -719,6 +719,28 @@ CREATE TABLE IF NOT EXISTS sched_entries (
 );
 CREATE INDEX IF NOT EXISTS sched_entries_day ON sched_entries(business_id, day);
 CREATE INDEX IF NOT EXISTS sched_entries_job ON sched_entries(job_id);
+-- Job costs (v1.27): receipts for money spent on a job, with the receipt photo.
+CREATE TABLE IF NOT EXISTS job_costs (
+  id SERIAL PRIMARY KEY,
+  business_id INT NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  job_id INT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+  vendor TEXT,
+  amount_cents INT NOT NULL CHECK (amount_cents > 0),
+  spent_on DATE,
+  category TEXT NOT NULL DEFAULT 'materials' CHECK (category IN ('materials','fuel','rental','tools','fees','other')),
+  note TEXT,
+  photo_mime TEXT,
+  photo BYTEA,
+  photo_size INT NOT NULL DEFAULT 0,
+  read_by_claude BOOLEAN NOT NULL DEFAULT FALSE,
+  crew_id INT REFERENCES job_crews(id) ON DELETE SET NULL,
+  created_by INT REFERENCES users(id) ON DELETE SET NULL,
+  added_by_name TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS job_costs_job ON job_costs(job_id);
+-- A crew's link can add receipts only when the office switches it on.
+ALTER TABLE job_crews ADD COLUMN IF NOT EXISTS receipts_on BOOLEAN NOT NULL DEFAULT FALSE;
 -- shared = the crew can see this block on their phone link. Off (office only) until you turn it on.
 ALTER TABLE sched_entries ADD COLUMN IF NOT EXISTS shared BOOLEAN NOT NULL DEFAULT FALSE;
 `;
