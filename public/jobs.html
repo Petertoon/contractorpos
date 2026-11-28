@@ -29,6 +29,13 @@
   .counts { display: flex; gap: 6px; flex-wrap: wrap; padding: 8px 14px 0; }
   .counts span { border: 1px solid var(--c, var(--jline)); color: var(--jink); border-radius: 7px; padding: 3px 9px; font-size: 13px; font-weight: 700; background: #1b1e24; }
 
+  .costs .costrow { width: 100%; box-sizing: border-box; display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--jline); cursor: pointer; }
+  .costs .costrow:hover { background: rgba(127,127,127,.08); }
+  .costs .costrow small { display: block; color: var(--muted, #999); font-size: 12px; }
+  .costs .sep, .costs > div:not(.costrow):not(.muted) { display: flex; justify-content: space-between; padding: 5px 0; }
+  .costs .sep { border-top: 2px solid var(--jline); margin-top: 4px; }
+  .costs .profit { color: #7cc04a; font-size: 16px; } .costs .profit.neg { color: #ef5350; }
+  html[data-theme=ranch] .costs .profit { color: #2f5a2a; } html[data-theme=ranch] .costs .profit.neg { color: #b3261e; }
   .jumplist { display: grid; gap: 6px; margin: 8px 0 4px; }
   .jumpto { display: flex; align-items: center; gap: 10px; text-align: left; padding: 10px 12px; border-radius: 8px; border: 2px solid var(--jline); background: transparent; color: inherit; font-weight: 700; }
   .jumpto i { width: 14px; height: 14px; border-radius: 4px; background: var(--c); flex: none; }
@@ -457,6 +464,7 @@
   <button class="primary" id="newJob">+ New job</button>
   <button class="dk gcbtn" id="gcBoardBtn" hidden>🏗 Bid Builder</button>
   <a href="/schedule" id="calLink" class="callink" hidden>📅 Crew Calendar</a>
+  <a href="/snap" id="snapLink" class="callink" title="Snap a receipt with your phone">🧾 Receipt</a>
   <input id="search" placeholder="Search job #, name, customer…" autocomplete="off">
   <select id="viewSel" aria-label="Which jobs">
     <option value="">All jobs</option><option value="high">High priority</option><option value="owed">Balance owed</option>
@@ -510,6 +518,7 @@
 <div id="printArea"></div>
 
 <script src="/app.js"></script>
+<script src="/receipt-kit.js"></script>
 <script>
 let me, isMgr = false, cols = [], jobs = [], products = [], openId = null, cur = null, rentalsOn = false, files = [], crewOpen = false;
 const usd = (c) => (c < 0 ? '-' : '') + '$' + (Math.abs(c || 0) / 100).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -820,6 +829,51 @@ async function refreshTicket() {
   cur = j; files = f;
   renderTicket();
 }
+// Job costs: receipts for money spent on the job. Owners/managers also see price − costs = profit.
+const CAT_NAME = { materials: 'Materials', fuel: 'Fuel', rental: 'Equipment rental', tools: 'Tools', fees: 'Permits / fees', other: 'Other' };
+function costsHtml(j) {
+  const list = j.costs || [];
+  const spent = j.costs_cents || 0;
+  const price = j.subtotal_cents - (j.discount_cents || 0); // before sales tax
+  const profit = price - spent;
+  const pct = price > 0 ? Math.round((profit / price) * 100) : 0;
+  return `<h3 style="margin-top:16px">Job costs (${list.length}) <button class="dk" id="addCost" style="padding:5px 10px;font-size:13px;float:right">📸 Add receipt</button></h3>
+    <div class="costs">${list.slice(0, 12).map((k) => `<div class="costrow" data-cost="${k.id}" title="${esc(k.note || '')}">
+        <span>${k.has_photo ? '🧾' : '✍️'} ${esc(k.vendor || CAT_NAME[k.category])}<small>${k.spent_on ? shortDate(k.spent_on + 'T12:00:00') : ''} · ${CAT_NAME[k.category]}${k.added_by_name ? ' · ' + esc(k.added_by_name) : ''}${k.read_by_claude ? ' · 🤖' : ''}</small></span>
+        <b>${usd(k.amount_cents)}</b></div>`).join('') || '<div class="muted">No receipts yet. Snap them with 📸 Add receipt, or on a phone at /snap.</div>'}
+      ${list.length > 12 ? `<div class="muted" style="font-size:13px">+ ${list.length - 12} more</div>` : ''}
+      ${list.length ? `<div class="sep"><b>Spent so far</b><b>${usd(spent)}</b></div>` : ''}
+      ${isMgr && list.length ? `<div><span>Job price before tax</span><span>${usd(price)}</span></div>
+        <div class="profit ${profit < 0 ? 'neg' : ''}"><b>${profit < 0 ? 'Loss so far' : 'Profit so far'}</b><b>${usd(Math.abs(profit))}${price > 0 ? ` <small>(${pct}%)</small>` : ''}</b></div>` : ''}
+    </div>`;
+}
+function costDialog(k) {
+  const f = openModal(`<h2>${k ? 'Receipt' : '📸 Add a receipt'}</h2>
+    <div class="muted" style="margin-top:-4px">#${cur.job_number} ${esc(cur.name)}</div>
+    <div id="costKit">${ReceiptKit.formHtml({ values: k ? { ...k, photo_url: k.has_photo ? `/api/jobs/${cur.id}/costs/${k.id}/photo` : '' } : {} })}</div>
+    ${k && k.added_by_name ? `<div class="muted" style="font-size:13px;margin-top:6px">Added by ${esc(k.added_by_name)} · ${shortDate(k.created_at)}${k.read_by_claude ? ' · read by Claude' : ''}</div>` : ''}
+    <div class="actions">${k ? '<button type="button" class="danger" id="costDel" style="margin-right:auto">Delete</button>' : ''}
+      <button type="button" class="dk" id="costCancel">Cancel</button><button class="primary" id="costSave">Save</button></div>`);
+  if (k) { const b = f.querySelector('.rk-snap'); if (b) b.hidden = true; }
+  const kit = ReceiptKit.wire($('#costKit'), { readUrl: '/api/receipts/read', canRead: aiOn(), postJson: (u, b) => api(u, b) });
+  f.onclick = (e) => {
+    if (e.target.id === 'costCancel') return closeModal();
+    if (e.target.id === 'costDel') return run(async () => {
+      if (!confirm('Delete this receipt?')) return;
+      await api(`/api/jobs/${cur.id}/costs/${k.id}`, undefined, 'DELETE'); closeModal(); toast('Receipt deleted'); await refreshTicket();
+    });
+    if (e.target.id === 'costSave') return run(async () => {
+      if (kit.busy) throw new Error('One moment, still reading the picture');
+      const v = kit.values();
+      if (k) await api(`/api/jobs/${cur.id}/costs/${k.id}`, v, 'PUT');
+      else {
+        if (!v.photo && !confirm('Save without a picture of the receipt?')) return;
+        await api(`/api/jobs/${cur.id}/costs`, v);
+      }
+      closeModal(); toast(k ? 'Saved' : `Receipt saved: ${usd(v.amount_cents)}`); await refreshTicket();
+    });
+  };
+}
 // Days this job is on the crew calendar: upcoming first, grouped by crew.
 function schedHtml(j) {
   if (!calOn()) return '';
@@ -935,6 +989,7 @@ function renderTicket() {
     <h3>Payments (${j.payments.filter((p) => !p.voided).length})</h3>
     <div class="plist">${j.payments.map((p) => `<div class="${p.voided ? 'v' : ''}"><span>${shortDate(p.created_at)} · ${METHOD[p.method]}${p.check_number ? ' #' + esc(p.check_number) : ''}${p.note ? ` · <span class="muted">${esc(p.note)}</span>` : ''}${p.voided ? ' (void)' : ''}</span>
       <span>${usd(p.amount_cents)}${isMgr && !p.voided && !p.deposit_id && !locked ? ` <a href="#" data-void="${p.id}" style="font-size:12px">void</a>` : ''}</span></div>`).join('') || '<div class="muted">No payments yet</div>'}</div>
+    ${costsHtml(j)}
     ${schedHtml(j)}
     <h3 style="margin-top:16px">Job details</h3>
     <div class="info">
@@ -953,6 +1008,8 @@ function renderTicket() {
   $('#finishBtn').onclick = () => finishDialog();
   $('#tSide').onclick = (e) => {
     const sb = e.target.closest('[data-sub]'); if (sb) { e.preventDefault(); return subDialog(Number(sb.dataset.sub)); }
+    if (e.target.id === 'addCost') return costDialog(null);
+    const kc = e.target.closest('[data-cost]'); if (kc) return costDialog(j.costs.find((x) => x.id === Number(kc.dataset.cost)));
     const v = e.target.closest('[data-void]'); if (!v) return;
     e.preventDefault();
     const p = j.payments.find((x) => x.id === Number(v.dataset.void));
@@ -1480,7 +1537,7 @@ function crewPacket(cid, how) {
   const c = cur.crews.find((x) => x.id === cid); if (!c) return;
   if (!cp || cp.cid !== cid) {
     const preset = (c.packet_files || []).length ? c.packet_files : files.filter((f) => f.crew_id === cid).map((f) => f.id);
-    cp = { cid, note: c.packet_note || '', important: !!c.packet_important, materials: c.packet_materials !== false,
+    cp = { cid, note: c.packet_note || '', important: !!c.packet_important, materials: c.packet_materials !== false, receipts: !!c.receipts_on,
       files: new Set(preset), known: new Set(files.map((f) => f.id)), phone: c.phone || '', email: c.email || '',
       parts: (c.parts || []).map((m) => ({ product_id: m.product_id, name: m.name, qty: m.qty, unit: m.unit || '', note: m.note || '' })) };
   }
@@ -1510,6 +1567,7 @@ function crewPacket(cid, how) {
     <label style="margin-top:12px">What to include</label>
     <div class="cplist">
       <label class="check"><input type="checkbox" name="cpmat" ${cp.materials ? 'checked' : ''} ${matCount ? '' : 'disabled'}> 🧱 Job material list from the ticket and bid (${matCount} item${matCount === 1 ? '' : 's'}, no prices)</label>
+      <label class="check"><input type="checkbox" name="cprcpt" ${cp.receipts ? 'checked' : ''}> 🧾 Crew can <b>add receipts</b> from this link (photo + total, goes on Job costs)</label>
       ${fl.map((x) => `<label class="check"><input type="checkbox" data-cpf="${x.id}" ${cp.files.has(x.id) ? 'checked' : ''}> ${FILE_ICON[x.kind] || '📎'} ${esc(x.name)} ${crewTag(x)}<span class="muted" style="font-size:12px">${x.kind === 'estimate' ? 'material estimate' : x.kind === 'answer' ? 'Claude notes' : ''}</span></label>`).join('')
         || '<div class="muted">No files on this job yet. Attach plans, a material list or pictures below.</div>'}
     </div>
@@ -1523,7 +1581,7 @@ function crewPacket(cid, how) {
     <div class="actions"><button type="button" class="dk" data-cphow="close">Close</button><button class="primary" data-cphow="save">Save</button></div>`);
   f.classList.add('wide');
   const sync = () => {
-    cp.note = f.cpnote.value; cp.important = f.cpimp.checked; cp.materials = f.cpmat.checked;
+    cp.note = f.cpnote.value; cp.important = f.cpimp.checked; cp.materials = f.cpmat.checked; cp.receipts = f.cprcpt.checked;
     cp.phone = f.cpphone.value.trim(); cp.email = f.cpemail.value.trim();
     cp.files = new Set([...f.querySelectorAll('[data-cpf]')].filter((x) => x.checked).map((x) => Number(x.dataset.cpf)));
     f.querySelectorAll('tr[data-pi]').forEach((tr) => {
@@ -1535,9 +1593,9 @@ function crewPacket(cid, how) {
   f.oninput = f.onchange = sync;
   const save = async (extra) => {
     sync();
-    const r = await api(`/api/jobs/${cur.id}/crews/${cid}/packet`, { note: cp.note, important: cp.important, materials: cp.materials, file_ids: [...cp.files],
+    const r = await api(`/api/jobs/${cur.id}/crews/${cid}/packet`, { note: cp.note, important: cp.important, materials: cp.materials, receipts_on: cp.receipts, file_ids: [...cp.files],
       phone: cp.phone, email: cp.email, parts: partsFor(), ...extra }, 'PUT');
-    const cc = cur.crews.find((x) => x.id === cid); if (cc) cc.parts = partsFor();
+    const cc = cur.crews.find((x) => x.id === cid); if (cc) { cc.parts = partsFor(); cc.receipts_on = cp.receipts; }
     return r;
   };
   let pTimer = null;
