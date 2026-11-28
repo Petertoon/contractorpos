@@ -89,6 +89,7 @@ module.exports = function setupJobs(app, deps) {
       return out;
     } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
   }
+  let progress = null; // progress photos (progress.js), set by server.js
   let jobCosts = null; // receipts / job costs (jobcosts.js), set by server.js
   const log = (db, jobId, user, action) => db.query(
     'INSERT INTO job_history (job_id, user_id, user_name, action) VALUES ($1,$2,$3,$4)', [jobId, user.id, user.name, action]);
@@ -1010,7 +1011,8 @@ module.exports = function setupJobs(app, deps) {
       subtotal_cents: job.subtotal_cents, discount_cents: job.discount_cents, discount_note: job.discount_note, total_cents: job.total_cents,
       paid_cents: job.paid_cents, balance_cents: job.balance_cents, closed_at: job.closed_at,
       items: items.rows.map((i) => ({ name: i.name, qty: i.qty, unit_cents: i.unit_cents, taxable: i.taxable, kind: i.kind })),
-      payments: pays.rows.map((p) => ({ method: METHOD_NAMES[p.method] || p.method, amount_cents: p.amount_cents, check_number: p.check_number, date: p.created_at })) };
+      payments: pays.rows.map((p) => ({ method: METHOD_NAMES[p.method] || p.method, amount_cents: p.amount_cents, check_number: p.check_number, date: p.created_at })),
+      photos: progress ? await progress.customerPhotos(job.id) : [] };
   }
   app.get('/api/public/job/:token', wrap(async (req, res) => {
     res.set('Cache-Control', 'no-store');
@@ -1110,9 +1112,9 @@ module.exports = function setupJobs(app, deps) {
     const phone = b.phone == null ? undefined : text(b.phone, 'Phone', { required: false, max: 40 }) || null;
     const r = await pool.query(`UPDATE job_crews SET packet_note=$1, packet_important=$2, packet_files=$3, packet_materials=$4,
         email=COALESCE(NULLIF($5,''), email), phone=CASE WHEN $6::boolean THEN $7 ELSE phone END,
-        receipts_on=CASE WHEN $10::boolean IS NULL THEN receipts_on ELSE $10 END WHERE id=$8 AND job_id=$9 RETURNING id`,
+        receipts_on=CASE WHEN $10::boolean IS NULL THEN receipts_on ELSE $10 END, photos_on=CASE WHEN $11::boolean IS NULL THEN photos_on ELSE $11 END WHERE id=$8 AND job_id=$9 RETURNING id`,
       [text(b.note, 'Notes for the crew', { required: false, max: 4000 }) || null, !!b.important, ok, b.materials !== false, email,
-        phone !== undefined, phone === undefined ? null : phone, req.params.cid, job.id, 'receipts_on' in b ? !!b.receipts_on : null]);
+        phone !== undefined, phone === undefined ? null : phone, req.params.cid, job.id, 'receipts_on' in b ? !!b.receipts_on : null, 'photos_on' in b ? !!b.photos_on : null]);
     if (!r.rows[0]) fail(404, 'Crew not found');
     if (Array.isArray(b.parts)) {
       if (b.parts.length > 300) fail(400, 'A parts list can have up to 300 lines');
@@ -1202,6 +1204,7 @@ module.exports = function setupJobs(app, deps) {
       note: c.packet_note, important: c.packet_important, materials, parts,
       receipts_on: c.receipts_on && !job.closed_at, receipt_read: c.receipts_on && !!process.env.ANTHROPIC_API_KEY && !!(await pool.query('SELECT ai_enabled FROM businesses WHERE id=$1', [c.business_id])).rows[0].ai_enabled,
       my_receipts: c.receipts_on && jobCosts ? await jobCosts.crewReceipts(c.id) : [],
+      photos_on: c.photos_on && !job.closed_at, my_photos: c.photos_on && progress ? await progress.crewPhotos(c.id) : [],
       files: files.filter((f) => f.kind === 'pdf' || f.kind === 'photo').map((f) => ({ id: f.id, kind: f.kind, name: f.name })),
       estimates: files.filter((f) => f.kind === 'estimate' && f.estimate).map((f) => ({ name: f.name, summary: f.estimate.summary || '', materials: (f.estimate.materials || []).map((m) => ({ name: m.name, qty: m.qty, unit: m.unit, notes: m.notes })) })),
       answers: files.filter((f) => f.kind === 'answer' && f.estimate).map((f) => ({ name: f.name, thread: (f.estimate.thread || []).map((x) => ({ q: x.q, a: x.a })) })) };
@@ -1222,5 +1225,5 @@ module.exports = function setupJobs(app, deps) {
   }));
 
   // Used by jobfiles.js (attachments and Claude estimates).
-  return { notify, log, J, setJobCosts: (x) => { jobCosts = x; } };
+  return { notify, log, J, setJobCosts: (x) => { jobCosts = x; }, setProgress: (x) => { progress = x; } };
 };
