@@ -1,4 +1,4 @@
-[HANDOVER (55).md](https://github.com/user-attachments/files/35218598/HANDOVER.55.md)
+[HANDOVER (89).md](https://github.com/user-attachments/files/35549371/HANDOVER.89.md)
 # ContractorPOS — Build Handover
 
 Last updated: 2026-11-20 · Current version: **ContractorPOS v1.22**
@@ -439,3 +439,14 @@ Same rules, numbers and wording as MultiPOS v1.15 (SECURITY-HANDOVER.md). Code i
 - **Job ticket → ⏩ Move to…** (owners/managers): list of every phase with "↩ back", "next", "⏩ skips N". Moving back needs a reason (same as ‹ Move back, sets the ↩ back note on the card). **Skipping phases needs a note**; one step ahead doesn't. Closing rules still apply (nothing owed). History: "Moved from Quoting to Payment · skipped Scheduled, In Progress, Completed · Note: …".
 - Dragging a card and "Move to next ›" still go one column at a time.
 - Server: `POST /api/jobs` accepts `start_column_id` + `skip_note`; `POST /api/jobs/:id/jump {column_id, reason}`; `moveJobTo()` in jobs.js does every move (one step or jump).
+
+## 37. Receipts / Job costs: phone as a receipt scanner (ContractorPOS v1.27)
+- Money spent on a job (supply house, Home Depot, fuel, rentals) is kept as **receipts** (`job_costs`: vendor, amount, date, category, note, photo in the row, `read_by_claude`, who added it). All plans.
+- **Three ways to snap one** (all use `public/receipt-kit.js`: phone camera → shrunk to a ~1600px JPEG on the phone → optional Claude read → store/date/total/category/note):
+  1. **Job ticket → Job costs → 📸 Add receipt** (any logged-in user). Click a receipt to see its photo, edit or delete (owners/managers, or whoever added it).
+  2. **Phone page `/snap`** (🧾 Receipt button on the job board): pick the job (remembers the last one), snap, save, "Snap another". NOTE: `/receipt` is the existing *sales* receipt print page — don't reuse that name.
+  3. **Crew link** (`/c#token`): in 📤 Send to crew, tick **🧾 Crew can add receipts from this link** (`job_crews.receipts_on`, off by default). The crew page gets a Receipts box; a photo is required; 30 per crew link per day; closed jobs refuse. Shows up as "Electrician (Pipes)" and in the job history as "(crew link)".
+- **Claude reads it** when the Claude add-on is on (and ANTHROPIC_API_KEY set): fills store, date, total, category and a short note; the person checks and saves. Counts toward the business's daily Claude limit (`claude_requests` kind `receipt`). Off = typing only.
+- Ticket shows **Spent so far**; owners/managers also see **Job price before tax − receipts = Profit so far (%)** (red "Loss so far" if negative). Cashiers see receipts but not profit.
+- API: `GET/POST /api/jobs/:id/costs`, `PUT/DELETE /api/jobs/:id/costs/:cid`, `GET …/costs/:cid/photo`, `POST /api/receipts/read`, `GET /api/receipts/jobs`, crew: `POST /api/public/crew/:token/receipts[/read]`. Photos come as data URLs (checked to really be JPEG/PNG/WebP, max 3.5 MB). `GET /api/jobs/:id` includes `costs` and `costs_cents`.
+- Not yet: sending receipts to QuickBooks (planned), sub payments (GC add-on) aren't counted in the profit line.
