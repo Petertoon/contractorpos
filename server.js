@@ -14,7 +14,7 @@ app.set('trust proxy', 1);
 // Photo uploads need a bigger body limit than everything else.
 const jsonSmall = express.json({ limit: '200kb' });
 const jsonLarge = express.json({ limit: '4mb' });
-app.use((req, res, next) => (/\/(image|pending|approve|costs|receipts|read)$/.test(req.path) ? jsonLarge : jsonSmall)(req, res, next));
+app.use((req, res, next) => (/\/(image|pending|approve|costs|receipts|read|photos)$/.test(req.path) ? jsonLarge : jsonSmall)(req, res, next));
 app.use(cookieParser());
 app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
 // Barcode reader engine for the phone page, served from this app (no outside CDN needed).
@@ -1660,6 +1660,7 @@ const jobsApi = require('./jobs')(app, { pool, wrap, fail, text, cents, requireL
 const claude = require('./jobfiles')(app, { pool, wrap, fail, text, ...jobsApi });
 const jobCosts = require('./jobcosts')(app, { pool, wrap, fail, text, claude, ...jobsApi });
 jobsApi.setJobCosts(jobCosts);
+jobsApi.setProgress(require('./progress')(app, { pool, wrap, fail, text, ...jobsApi }));
 require('./schedule')(app, { pool, wrap, fail, text, publicOrigin, token, feats, ...jobsApi });
 
 // ---------- QuickBooks Online (see qbo.js) ----------
