@@ -40,15 +40,61 @@
     body { background: #fff; padding: 0; } .doc { box-shadow: none; padding: 0; } .bar { display: none; }
     .files { display: none; } .printphotos { display: block; } .printphotos img { max-width: 100%; max-height: 9in; display: block; margin: 10px 0; page-break-inside: avoid; }
   }
+  [hidden] { display: none !important; }
+  .rcpt { margin-top: 18px; padding: 14px; border: 2px solid #2f5a2a; border-radius: 10px; background: #f6faf3; }
+  .rcpt h3 { margin-top: 0; }
+  .rcpt label { display: block; font-size: 13px; font-weight: 700; margin: 10px 0 3px; color: #444; }
+  .rcpt input, .rcpt select { padding: 11px; font-size: 16px; border: 1px solid #ccc; border-radius: 8px; font-family: inherit; }
+  .rbtn { display: block; width: 100%; margin-top: 10px; padding: 14px; font-size: 17px; font-weight: 800; border: 0; border-radius: 10px; background: #2f5a2a; color: #fff; }
+  .rbtn2 { padding: 14px 18px; font-size: 16px; border: 1px solid #ccc; border-radius: 10px; background: #fff; }
+  .rbtn:disabled { opacity: .6; }
+  .rerr { color: #b3261e; font-weight: 600; min-height: 18px; margin-top: 6px; }
+  .rok { padding: 12px; background: #e3f4e1; border-radius: 8px; font-weight: 700; margin-top: 10px; }
+  .rrow { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #e3e3e3; }
+  @media print { .rcpt { display: none; } }
 </style>
 </head>
 <body>
 <div class="bar" id="bar" hidden><button onclick="print()">🖨 Print / save as PDF</button></div>
 <div id="out"></div>
+<script src="/receipt-kit.js"></script>
 <script>
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const t = location.hash.slice(1);
 const fileUrl = (f) => `/api/public/crew/${t}/files/${f.id}`;
+const money = (c) => '$' + (c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const rList = (list) => (list && list.length ? `<div style="margin-top:10px;font-size:14px"><b>You sent:</b>${list.map((k) => `<div class="rrow"><span>${esc(k.vendor || 'Receipt')}${k.spent_on ? ' · ' + new Date(k.spent_on + 'T12:00').toLocaleDateString([], { month: 'short', day: 'numeric' }) : ''}</span><b>${money(k.amount_cents)}</b></div>`).join('')}</div>` : '');
+async function postJson(url, body) {
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'Something went wrong. Try again.');
+  return j;
+}
+function receipts(p) {
+  const add = document.getElementById('rAdd'); if (!add) return;
+  add.onclick = () => {
+    add.hidden = true;
+    const box = document.getElementById('rForm');
+    box.innerHTML = ReceiptKit.formHtml() + '<div class="rerr" id="rErr"></div><div style="display:flex;gap:8px;margin-top:10px"><button type="button" class="rbtn2" id="rCancel">Cancel</button><button type="button" class="rbtn" id="rSave" style="margin:0">Send receipt</button></div>';
+    const kit = ReceiptKit.wire(box, { readUrl: `/api/public/crew/${t}/receipts/read`, canRead: p.receipt_read, postJson });
+    box.querySelector('.rk-snap').click();
+    document.getElementById('rCancel').onclick = () => { box.innerHTML = ''; add.hidden = false; };
+    document.getElementById('rSave').onclick = async (e) => {
+      const err = document.getElementById('rErr'); err.textContent = '';
+      try {
+        if (kit.busy) throw new Error('One moment, still reading the picture');
+        const v = kit.values();
+        if (!v.photo) throw new Error('Take a picture of the receipt first');
+        e.target.disabled = true; e.target.textContent = 'Sending…';
+        await postJson(`/api/public/crew/${t}/receipts`, v);
+        const fresh = await (await fetch('/api/public/crew/' + encodeURIComponent(t))).json();
+        box.innerHTML = `<div class="rok">✅ Sent ${money(v.amount_cents)}${v.vendor ? ' · ' + esc(v.vendor) : ''}. Thanks!</div>`;
+        document.getElementById('rList').innerHTML = rList(fresh.my_receipts);
+        add.hidden = false; add.textContent = '📸 Add another receipt';
+      } catch (x) { err.textContent = x.message; e.target.disabled = false; e.target.textContent = 'Send receipt'; }
+    };
+  };
+}
 (async () => {
   let p;
   try { const r = await fetch('/api/public/crew/' + encodeURIComponent(t)); if (!r.ok) throw new Error(); p = await r.json(); }
@@ -75,9 +121,14 @@ const fileUrl = (f) => `/api/public/crew/${t}/files/${f.id}`;
     ${p.estimates.map((e) => `<h3>Material estimate: ${esc(e.name)}</h3>${e.summary ? `<div class="muted" style="color:#555;font-size:14px;margin-bottom:6px">${esc(e.summary)}</div>` : ''}
       <table><thead><tr><th>Item</th><th style="text-align:right">Qty</th></tr></thead><tbody>${e.materials.map((m) => `<tr><td>${esc(m.name)}${m.notes ? `<small>${esc(m.notes)}</small>` : ''}</td><td class="q">${esc(m.qty)} ${esc(m.unit || '')}</td></tr>`).join('')}</tbody></table>`).join('')}
     ${p.answers.map((a) => `<h3>Notes: ${esc(a.name)}</h3>${a.thread.map((x) => `<div class="qa"><b>${esc(x.q)}</b>${esc(x.a)}</div>`).join('')}`).join('')}
+    ${p.receipts_on ? `<div class="rcpt" id="rcpt"><h3>🧾 Receipts for this job</h3>
+      <div style="font-size:14px;color:#555">Bought parts or fuel for this job? Snap the receipt and it goes straight to the office.</div>
+      <button type="button" class="rbtn" id="rAdd">📸 Add a receipt</button><div id="rForm"></div>
+      <div id="rList">${rList(p.my_receipts)}</div></div>` : ''}
     <div class="foot">Sent by ${esc(p.business_name)} · Questions? Call the office.</div>
   </div>`;
   document.getElementById('bar').hidden = false;
+  receipts(p);
   // Tap a part to tick it off while loading the truck (only on this phone).
   document.querySelectorAll('.parts tbody tr').forEach((tr) => { tr.style.cursor = 'pointer'; tr.onclick = () => tr.classList.toggle('got'); });
   history.replaceState(null, '', location.pathname + location.hash);
