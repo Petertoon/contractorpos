@@ -1,4 +1,4 @@
-[HANDOVER (89).md](https://github.com/user-attachments/files/35549371/HANDOVER.89.md)
+[HANDOVER (97).md](https://github.com/user-attachments/files/35558829/HANDOVER.97.md)
 # ContractorPOS — Build Handover
 
 Last updated: 2026-11-20 · Current version: **ContractorPOS v1.22**
@@ -450,3 +450,9 @@ Same rules, numbers and wording as MultiPOS v1.15 (SECURITY-HANDOVER.md). Code i
 - Ticket shows **Spent so far**; owners/managers also see **Job price before tax − receipts = Profit so far (%)** (red "Loss so far" if negative). Cashiers see receipts but not profit.
 - API: `GET/POST /api/jobs/:id/costs`, `PUT/DELETE /api/jobs/:id/costs/:cid`, `GET …/costs/:cid/photo`, `POST /api/receipts/read`, `GET /api/receipts/jobs`, crew: `POST /api/public/crew/:token/receipts[/read]`. Photos come as data URLs (checked to really be JPEG/PNG/WebP, max 3.5 MB). `GET /api/jobs/:id` includes `costs` and `costs_cents`.
 - Not yet: sending receipts to QuickBooks (planned), sub payments (GC add-on) aren't counted in the profit line.
+
+## 38. Progress photos from crews (ContractorPOS v1.28)
+- In **📤 Send to crew**, tick **📷 Crew can add progress photos from this link** (`job_crews.photos_on`, off by default). The crew page (`/c#token`) gets a **Progress photos** box: 📷 Take a photo (camera) or 🖼 Choose photos (several), preview with ×, optional caption, "Send N photos" (sent one by one with "Sending 2 of 5…"; unsent ones stay if the signal drops). Photos are shrunk on the phone (1800 px JPEG). The crew sees thumbnails of what they've sent; they can't delete. 80 per crew link per day; closed jobs refuse.
+- Photos land in the job's **Files** (`job_files` kind `photo`, name "Progress Nov 28, 4:09 PM · Electrician.jpg", `caption`, `sent_by_crew_id`, `sent_by_name`) with a 📷 crew tag. One history line per batch: "Progress photos added: 3 · caption".
+- **Office only until shared**: every photo in Files has **🔒 Office only / 👁 Customer sees it** (`show_customer`) and **✎** to change the caption. Shared photos appear under **Progress photos** on the customer's job link (`/j#token`), with caption and date; unshared ones return 404 to the customer.
+- Code: `progress.js`. Routes: `POST /api/public/crew/:token/photos {photo, caption, first, count}`, `GET /api/public/crew/:token/photos/:fid` (only that crew's own), `PUT /api/jobs/:id/files/:fid/customer {show}`, `PUT /api/jobs/:id/files/:fid/caption`, `GET /api/public/job/:token/photos/:fid`. Public job JSON has `photos`. Crew JSON has `photos_on`, `my_photos`.
