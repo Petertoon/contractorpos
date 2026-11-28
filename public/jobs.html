@@ -29,6 +29,10 @@
   .counts { display: flex; gap: 6px; flex-wrap: wrap; padding: 8px 14px 0; }
   .counts span { border: 1px solid var(--c, var(--jline)); color: var(--jink); border-radius: 7px; padding: 3px 9px; font-size: 13px; font-weight: 700; background: #1b1e24; }
 
+  .fcap { font-size: 13px; font-style: italic; margin: 1px 0 2px; }
+  .custb { font-size: 12px !important; padding: 4px 8px !important; white-space: nowrap; }
+  .custb.on { background: #1f3a24 !important; color: #8fe3a5 !important; border-color: #2f7a45 !important; }
+  html[data-theme=ranch] .custb.on { background: #c9efd3 !important; color: #154d27 !important; }
   .costs .costrow { width: 100%; box-sizing: border-box; display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--jline); cursor: pointer; }
   .costs .costrow:hover { background: rgba(127,127,127,.08); }
   .costs .costrow small { display: block; color: var(--muted, #999); font-size: 12px; }
@@ -953,6 +957,19 @@ function renderTicket() {
     if (fv) { const f = files.find((x) => x.id === Number(fv.dataset.fview)); return f.kind === 'answer' ? showAnswer(f) : showEstimate(f); }
     const fe = e.target.closest('[data-fest]');
     if (fe) return estimateDialog(Number(fe.dataset.fest));
+    const fc = e.target.closest('[data-fcust]');
+    if (fc) return run(async () => {
+      const f = files.find((x) => x.id === Number(fc.dataset.fcust)); if (!f) return;
+      await api(`/api/jobs/${cur.id}/files/${f.id}/customer`, { show: !f.show_customer }, 'PUT');
+      f.show_customer = !f.show_customer; toast(f.show_customer ? 'The customer can see this photo on their job link' : 'Office only'); renderTicket();
+    });
+    const fcap = e.target.closest('[data-fcap]');
+    if (fcap) return run(async () => {
+      const f = files.find((x) => x.id === Number(fcap.dataset.fcap)); if (!f) return;
+      const c = prompt('Caption for this photo', f.caption || ''); if (c == null) return;
+      await api(`/api/jobs/${cur.id}/files/${f.id}/caption`, { caption: c.trim() }, 'PUT');
+      f.caption = c.trim() || null; renderTicket();
+    });
     const fd = e.target.closest('[data-fdel]');
     if (fd) {
       const f = files.find((x) => x.id === Number(fd.dataset.fdel));
@@ -1537,7 +1554,7 @@ function crewPacket(cid, how) {
   const c = cur.crews.find((x) => x.id === cid); if (!c) return;
   if (!cp || cp.cid !== cid) {
     const preset = (c.packet_files || []).length ? c.packet_files : files.filter((f) => f.crew_id === cid).map((f) => f.id);
-    cp = { cid, note: c.packet_note || '', important: !!c.packet_important, materials: c.packet_materials !== false, receipts: !!c.receipts_on,
+    cp = { cid, note: c.packet_note || '', important: !!c.packet_important, materials: c.packet_materials !== false, receipts: !!c.receipts_on, photos: !!c.photos_on,
       files: new Set(preset), known: new Set(files.map((f) => f.id)), phone: c.phone || '', email: c.email || '',
       parts: (c.parts || []).map((m) => ({ product_id: m.product_id, name: m.name, qty: m.qty, unit: m.unit || '', note: m.note || '' })) };
   }
@@ -1568,6 +1585,7 @@ function crewPacket(cid, how) {
     <div class="cplist">
       <label class="check"><input type="checkbox" name="cpmat" ${cp.materials ? 'checked' : ''} ${matCount ? '' : 'disabled'}> 🧱 Job material list from the ticket and bid (${matCount} item${matCount === 1 ? '' : 's'}, no prices)</label>
       <label class="check"><input type="checkbox" name="cprcpt" ${cp.receipts ? 'checked' : ''}> 🧾 Crew can <b>add receipts</b> from this link (photo + total, goes on Job costs)</label>
+      <label class="check"><input type="checkbox" name="cpphoto" ${cp.photos ? 'checked' : ''}> 📷 Crew can <b>add progress photos</b> from this link (go in Files, office only until you show them)</label>
       ${fl.map((x) => `<label class="check"><input type="checkbox" data-cpf="${x.id}" ${cp.files.has(x.id) ? 'checked' : ''}> ${FILE_ICON[x.kind] || '📎'} ${esc(x.name)} ${crewTag(x)}<span class="muted" style="font-size:12px">${x.kind === 'estimate' ? 'material estimate' : x.kind === 'answer' ? 'Claude notes' : ''}</span></label>`).join('')
         || '<div class="muted">No files on this job yet. Attach plans, a material list or pictures below.</div>'}
     </div>
@@ -1581,7 +1599,7 @@ function crewPacket(cid, how) {
     <div class="actions"><button type="button" class="dk" data-cphow="close">Close</button><button class="primary" data-cphow="save">Save</button></div>`);
   f.classList.add('wide');
   const sync = () => {
-    cp.note = f.cpnote.value; cp.important = f.cpimp.checked; cp.materials = f.cpmat.checked; cp.receipts = f.cprcpt.checked;
+    cp.note = f.cpnote.value; cp.important = f.cpimp.checked; cp.materials = f.cpmat.checked; cp.receipts = f.cprcpt.checked; cp.photos = f.cpphoto.checked;
     cp.phone = f.cpphone.value.trim(); cp.email = f.cpemail.value.trim();
     cp.files = new Set([...f.querySelectorAll('[data-cpf]')].filter((x) => x.checked).map((x) => Number(x.dataset.cpf)));
     f.querySelectorAll('tr[data-pi]').forEach((tr) => {
@@ -1593,9 +1611,9 @@ function crewPacket(cid, how) {
   f.oninput = f.onchange = sync;
   const save = async (extra) => {
     sync();
-    const r = await api(`/api/jobs/${cur.id}/crews/${cid}/packet`, { note: cp.note, important: cp.important, materials: cp.materials, receipts_on: cp.receipts, file_ids: [...cp.files],
+    const r = await api(`/api/jobs/${cur.id}/crews/${cid}/packet`, { note: cp.note, important: cp.important, materials: cp.materials, receipts_on: cp.receipts, photos_on: cp.photos, file_ids: [...cp.files],
       phone: cp.phone, email: cp.email, parts: partsFor(), ...extra }, 'PUT');
-    const cc = cur.crews.find((x) => x.id === cid); if (cc) { cc.parts = partsFor(); cc.receipts_on = cp.receipts; }
+    const cc = cur.crews.find((x) => x.id === cid); if (cc) { cc.parts = partsFor(); cc.receipts_on = cp.receipts; cc.photos_on = cp.photos; }
     return r;
   };
   let pTimer = null;
@@ -2037,8 +2055,8 @@ function fileRow(f) {
       <div class="fact"><button data-fview="${f.id}">Open</button><button class="xbtn" data-fdel="${f.id}" title="Remove">×</button></div></div>`;
   }
   return `<div class="frow">${f.kind === 'photo' ? `<a href="${fileUrl(f)}" target="_blank" rel="noopener"><img class="fthumb" src="${fileUrl(f)}" alt="" loading="lazy"></a>` : '<span class="ficon">📄</span>'}
-    <div class="fname"><b>${esc(f.name)}</b><small>${crewTag(f)}${f.kind === 'pdf' ? 'PDF' : 'Photo'} · ${kb(f.size_bytes)} · ${by}</small></div>
-    <div class="fact"><a href="${fileUrl(f)}" target="_blank" rel="noopener">Open</a>${aiOn() ? `<button class="estb" data-fest="${f.id}" title="Ask Claude about this file">✨ Ask Claude</button>` : ''}
+    <div class="fname"><b>${esc(f.name)}</b>${f.caption ? `<div class="fcap">“${esc(f.caption)}”</div>` : ''}<small>${crewTag(f)}${f.sent_by_name ? `<span class="ftag">📷 ${esc(f.sent_by_name)}</span>` : ''}${f.kind === 'pdf' ? 'PDF' : 'Photo'} · ${kb(f.size_bytes)} · ${by}</small></div>
+    <div class="fact">${f.kind === 'photo' ? `<button class="custb${f.show_customer ? ' on' : ''}" data-fcust="${f.id}" title="${f.show_customer ? 'The customer sees this on their job link. Click to hide.' : 'Office only. Click to show it on the customer\'s job link.'}">${f.show_customer ? '👁 Customer sees it' : '🔒 Office only'}</button><button data-fcap="${f.id}" title="Add or change the caption">✎</button>` : ''}<a href="${fileUrl(f)}" target="_blank" rel="noopener">Open</a>${aiOn() ? `<button class="estb" data-fest="${f.id}" title="Ask Claude about this file">✨ Ask Claude</button>` : ''}
       <button class="xbtn" data-fdel="${f.id}" title="Remove">×</button></div></div>`;
 }
 async function uploadFile(file, kind, crewId) {
