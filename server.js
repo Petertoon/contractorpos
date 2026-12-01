@@ -14,7 +14,7 @@ app.set('trust proxy', 1);
 // Photo uploads need a bigger body limit than everything else.
 const jsonSmall = express.json({ limit: '200kb' });
 const jsonLarge = express.json({ limit: '4mb' });
-app.use((req, res, next) => (/\/(image|pending|approve|costs|receipts|read|photos)$/.test(req.path) ? jsonLarge : jsonSmall)(req, res, next));
+app.use((req, res, next) => (/\/(image|pending|approve|costs|receipts|read|photos|check)$/.test(req.path) ? jsonLarge : jsonSmall)(req, res, next));
 app.use(cookieParser());
 app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
 // Barcode reader engine for the phone page, served from this app (no outside CDN needed).
@@ -168,7 +168,7 @@ app.post('/api/logout', wrap(async (req, res) => {
 app.get('/api/me', requireLogin, wrap(async (req, res) => {
   let business = null;
   if (req.user.business_id) {
-    const b = await pool.query('SELECT id, name, accent_color, logo_url, rentals_enabled, half_day_hours, deposit_account, qbo_enabled, jobs_enabled, ai_enabled, gc_enabled, calendar_enabled, plan, theme, time_zone, receipt_reply_email FROM businesses WHERE id = $1', [req.user.business_id]);
+    const b = await pool.query('SELECT id, name, accent_color, logo_url, rentals_enabled, half_day_hours, deposit_account, qbo_enabled, jobs_enabled, ai_enabled, gc_enabled, calendar_enabled, equipment_enabled, plan, theme, time_zone, receipt_reply_email FROM businesses WHERE id = $1', [req.user.business_id]);
     business = b.rows[0] || null;
   }
   const { id, name, email, role } = req.user;
@@ -231,6 +231,7 @@ app.put('/api/admin/businesses/:id', requireLogin, requireAdmin, wrap(async (req
   if ('ai_enabled' in req.body) await pool.query('UPDATE businesses SET ai_enabled = $1 WHERE id = $2', [!!req.body.ai_enabled, req.params.id]);
   if ('gc_enabled' in req.body) await pool.query('UPDATE businesses SET gc_enabled = $1 WHERE id = $2', [!!req.body.gc_enabled, req.params.id]);
   if ('calendar_enabled' in req.body) await pool.query('UPDATE businesses SET calendar_enabled = $1 WHERE id = $2', [!!req.body.calendar_enabled, req.params.id]);
+  if ('equipment_enabled' in req.body) await pool.query('UPDATE businesses SET equipment_enabled = $1 WHERE id = $2', [!!req.body.equipment_enabled, req.params.id]);
   if ('plan' in req.body) {
     if (!feats.PLANS.includes(req.body.plan)) fail(400, 'Choose Basic, Standard or Advanced');
     await pool.query('UPDATE businesses SET plan = $1 WHERE id = $2', [req.body.plan, req.params.id]);
@@ -1661,6 +1662,7 @@ const claude = require('./jobfiles')(app, { pool, wrap, fail, text, ...jobsApi }
 const jobCosts = require('./jobcosts')(app, { pool, wrap, fail, text, claude, ...jobsApi });
 jobsApi.setJobCosts(jobCosts);
 jobsApi.setProgress(require('./progress')(app, { pool, wrap, fail, text, ...jobsApi }));
+jobsApi.setEquipment(require('./equipment')(app, { pool, wrap, fail, text, feats, ...jobsApi }));
 require('./schedule')(app, { pool, wrap, fail, text, publicOrigin, token, feats, ...jobsApi });
 
 // ---------- QuickBooks Online (see qbo.js) ----------
