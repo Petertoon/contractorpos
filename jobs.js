@@ -89,6 +89,7 @@ module.exports = function setupJobs(app, deps) {
       return out;
     } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
   }
+  let equipment = null; // equipment maintenance add-on (equipment.js)
   let progress = null; // progress photos (progress.js), set by server.js
   let jobCosts = null; // receipts / job costs (jobcosts.js), set by server.js
   const log = (db, jobId, user, action) => db.query(
@@ -313,7 +314,8 @@ module.exports = function setupJobs(app, deps) {
     const sched = await pool.query(`SELECT e.id, to_char(e.day,'YYYY-MM-DD') AS day, e.status, e.note, c.name AS crew_name, c.kind
         FROM sched_entries e JOIN sched_crews c ON c.id = e.crew_id WHERE e.job_id=$1 ORDER BY e.day, c.position, c.id`, [job.id]);
     const costs = jobCosts ? await jobCosts.costList(job.id) : [];
-    res.json({ ...job, schedule: sched.rows, costs, costs_cents: costs.reduce((a, k) => a + k.amount_cents, 0), column: cols[job.column_index] || null, columns_count: cols.length, columns: cols.map((c) => ({ id: c.id, name: c.name, color: c.color })),
+    const machinesOnSite = equipment ? await equipment.forJob(req.user.business_id, job.id) : null;
+    res.json({ ...job, schedule: sched.rows, costs, equipment: machinesOnSite, costs_cents: costs.reduce((a, k) => a + k.amount_cents, 0), column: cols[job.column_index] || null, columns_count: cols.length, columns: cols.map((c) => ({ id: c.id, name: c.name, color: c.color })),
       location: loc.rows[0] || null, items: items.rows, payments: payments.rows, history: history.rows, crews: crews.rows,
       bid_items: (await pool.query('SELECT * FROM job_bid_items WHERE job_id=$1 ORDER BY id', [job.id])).rows });
   }));
@@ -1112,9 +1114,9 @@ module.exports = function setupJobs(app, deps) {
     const phone = b.phone == null ? undefined : text(b.phone, 'Phone', { required: false, max: 40 }) || null;
     const r = await pool.query(`UPDATE job_crews SET packet_note=$1, packet_important=$2, packet_files=$3, packet_materials=$4,
         email=COALESCE(NULLIF($5,''), email), phone=CASE WHEN $6::boolean THEN $7 ELSE phone END,
-        receipts_on=CASE WHEN $10::boolean IS NULL THEN receipts_on ELSE $10 END, photos_on=CASE WHEN $11::boolean IS NULL THEN photos_on ELSE $11 END WHERE id=$8 AND job_id=$9 RETURNING id`,
+        receipts_on=CASE WHEN $10::boolean IS NULL THEN receipts_on ELSE $10 END, photos_on=CASE WHEN $11::boolean IS NULL THEN photos_on ELSE $11 END, equip_on=CASE WHEN $12::boolean IS NULL THEN equip_on ELSE $12 END WHERE id=$8 AND job_id=$9 RETURNING id`,
       [text(b.note, 'Notes for the crew', { required: false, max: 4000 }) || null, !!b.important, ok, b.materials !== false, email,
-        phone !== undefined, phone === undefined ? null : phone, req.params.cid, job.id, 'receipts_on' in b ? !!b.receipts_on : null, 'photos_on' in b ? !!b.photos_on : null]);
+        phone !== undefined, phone === undefined ? null : phone, req.params.cid, job.id, 'receipts_on' in b ? !!b.receipts_on : null, 'photos_on' in b ? !!b.photos_on : null, 'equip_on' in b ? !!b.equip_on : null]);
     if (!r.rows[0]) fail(404, 'Crew not found');
     if (Array.isArray(b.parts)) {
       if (b.parts.length > 300) fail(400, 'A parts list can have up to 300 lines');
@@ -1204,6 +1206,7 @@ module.exports = function setupJobs(app, deps) {
       note: c.packet_note, important: c.packet_important, materials, parts,
       receipts_on: c.receipts_on && !job.closed_at, receipt_read: c.receipts_on && !!process.env.ANTHROPIC_API_KEY && !!(await pool.query('SELECT ai_enabled FROM businesses WHERE id=$1', [c.business_id])).rows[0].ai_enabled,
       my_receipts: c.receipts_on && jobCosts ? await jobCosts.crewReceipts(c.id) : [],
+      equip_on: c.equip_on && !job.closed_at, equipment: equipment ? await equipment.forCrew({ ...c, business_id: job.business_id, closed_at: job.closed_at }) : [],
       photos_on: c.photos_on && !job.closed_at, my_photos: c.photos_on && progress ? await progress.crewPhotos(c.id) : [],
       files: files.filter((f) => f.kind === 'pdf' || f.kind === 'photo').map((f) => ({ id: f.id, kind: f.kind, name: f.name })),
       estimates: files.filter((f) => f.kind === 'estimate' && f.estimate).map((f) => ({ name: f.name, summary: f.estimate.summary || '', materials: (f.estimate.materials || []).map((m) => ({ name: m.name, qty: m.qty, unit: m.unit, notes: m.notes })) })),
@@ -1225,5 +1228,5 @@ module.exports = function setupJobs(app, deps) {
   }));
 
   // Used by jobfiles.js (attachments and Claude estimates).
-  return { notify, log, J, setJobCosts: (x) => { jobCosts = x; }, setProgress: (x) => { progress = x; } };
+  return { notify, log, J, setJobCosts: (x) => { jobCosts = x; }, setProgress: (x) => { progress = x; }, setEquipment: (x) => { equipment = x; } };
 };
