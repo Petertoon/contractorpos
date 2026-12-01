@@ -29,6 +29,9 @@
   .counts { display: flex; gap: 6px; flex-wrap: wrap; padding: 8px 14px 0; }
   .counts span { border: 1px solid var(--c, var(--jline)); color: var(--jink); border-radius: 7px; padding: 3px 9px; font-size: 13px; font-weight: 700; background: #1b1e24; }
 
+  .eqinfo > div { padding: 4px 0; } .eqinfo small { display: block; color: var(--muted, #999); }
+  .eqst { font-size: 11.5px; font-weight: 800; padding: 1px 7px; border-radius: 99px; margin-left: 4px; }
+  .eqst.down { background: #6e1e1c; color: #ffd2cf; } .eqst.att { background: #4a3810; color: #f0d27a; }
   .fcap { font-size: 13px; font-style: italic; margin: 1px 0 2px; }
   .custb { font-size: 12px !important; padding: 4px 8px !important; white-space: nowrap; }
   .custb.on { background: #1f3a24 !important; color: #8fe3a5 !important; border-color: #2f7a45 !important; }
@@ -468,6 +471,7 @@
   <button class="primary" id="newJob">+ New job</button>
   <button class="dk gcbtn" id="gcBoardBtn" hidden>🏗 Bid Builder</button>
   <a href="/schedule" id="calLink" class="callink" hidden>📅 Crew Calendar</a>
+  <a href="/equipment" id="eqLink" class="callink" hidden>🚜 Equipment</a>
   <a href="/snap" id="snapLink" class="callink" title="Snap a receipt with your phone">🧾 Receipt</a>
   <input id="search" placeholder="Search job #, name, customer…" autocomplete="off">
   <select id="viewSel" aria-label="Which jobs">
@@ -833,6 +837,16 @@ async function refreshTicket() {
   cur = j; files = f;
   renderTicket();
 }
+// Equipment on this job (Equipment Maintenance add-on): status, who has it, checks due.
+function equipHtml(j) {
+  if (!j.equipment) return '';
+  const ic = { done: '✅', due: '🟡', overdue: '🔴' };
+  return `<h3 style="margin-top:16px">Equipment on site (${j.equipment.length})</h3>
+    <div class="info eqinfo">${j.equipment.map((m) => `<div><b>${esc(m.name)}${m.unit_no ? ' #' + esc(m.unit_no) : ''}</b>
+      ${m.status === 'down' ? '<span class="eqst down">⛔ Down</span>' : m.status === 'attention' ? '<span class="eqst att">⚠ Needs attention</span>' : ''}
+      <small>${m.crew ? 'with ' + esc(m.crew) : 'no crew assigned'} · ${['daily', 'weekly', 'monthly'].filter((f) => m.lists[f].state !== 'none').map((f) => `${ic[m.lists[f].state]} ${f}`).join(' ')}</small></div>`).join('')
+      || '<div class="muted">No machines on this job.</div>'}<div><a href="/equipment">🚜 Open Equipment</a></div></div>`;
+}
 // Job costs: receipts for money spent on the job. Owners/managers also see price − costs = profit.
 const CAT_NAME = { materials: 'Materials', fuel: 'Fuel', rental: 'Equipment rental', tools: 'Tools', fees: 'Permits / fees', other: 'Other' };
 function costsHtml(j) {
@@ -1007,6 +1021,7 @@ function renderTicket() {
     <div class="plist">${j.payments.map((p) => `<div class="${p.voided ? 'v' : ''}"><span>${shortDate(p.created_at)} · ${METHOD[p.method]}${p.check_number ? ' #' + esc(p.check_number) : ''}${p.note ? ` · <span class="muted">${esc(p.note)}</span>` : ''}${p.voided ? ' (void)' : ''}</span>
       <span>${usd(p.amount_cents)}${isMgr && !p.voided && !p.deposit_id && !locked ? ` <a href="#" data-void="${p.id}" style="font-size:12px">void</a>` : ''}</span></div>`).join('') || '<div class="muted">No payments yet</div>'}</div>
     ${costsHtml(j)}
+    ${equipHtml(j)}
     ${schedHtml(j)}
     <h3 style="margin-top:16px">Job details</h3>
     <div class="info">
@@ -1554,7 +1569,7 @@ function crewPacket(cid, how) {
   const c = cur.crews.find((x) => x.id === cid); if (!c) return;
   if (!cp || cp.cid !== cid) {
     const preset = (c.packet_files || []).length ? c.packet_files : files.filter((f) => f.crew_id === cid).map((f) => f.id);
-    cp = { cid, note: c.packet_note || '', important: !!c.packet_important, materials: c.packet_materials !== false, receipts: !!c.receipts_on, photos: !!c.photos_on,
+    cp = { cid, note: c.packet_note || '', important: !!c.packet_important, materials: c.packet_materials !== false, receipts: !!c.receipts_on, photos: !!c.photos_on, equip: !!c.equip_on,
       files: new Set(preset), known: new Set(files.map((f) => f.id)), phone: c.phone || '', email: c.email || '',
       parts: (c.parts || []).map((m) => ({ product_id: m.product_id, name: m.name, qty: m.qty, unit: m.unit || '', note: m.note || '' })) };
   }
@@ -1585,6 +1600,7 @@ function crewPacket(cid, how) {
     <div class="cplist">
       <label class="check"><input type="checkbox" name="cpmat" ${cp.materials ? 'checked' : ''} ${matCount ? '' : 'disabled'}> 🧱 Job material list from the ticket and bid (${matCount} item${matCount === 1 ? '' : 's'}, no prices)</label>
       <label class="check"><input type="checkbox" name="cprcpt" ${cp.receipts ? 'checked' : ''}> 🧾 Crew can <b>add receipts</b> from this link (photo + total, goes on Job costs)</label>
+      ${me.business.equipment_enabled ? `<label class="check"><input type="checkbox" name="cpequip" ${cp.equip ? 'checked' : ''}> 🔧 Crew does <b>equipment checks</b> from this link (machines placed with this crew / on this job)</label>` : ''}
       <label class="check"><input type="checkbox" name="cpphoto" ${cp.photos ? 'checked' : ''}> 📷 Crew can <b>add progress photos</b> from this link (go in Files, office only until you show them)</label>
       ${fl.map((x) => `<label class="check"><input type="checkbox" data-cpf="${x.id}" ${cp.files.has(x.id) ? 'checked' : ''}> ${FILE_ICON[x.kind] || '📎'} ${esc(x.name)} ${crewTag(x)}<span class="muted" style="font-size:12px">${x.kind === 'estimate' ? 'material estimate' : x.kind === 'answer' ? 'Claude notes' : ''}</span></label>`).join('')
         || '<div class="muted">No files on this job yet. Attach plans, a material list or pictures below.</div>'}
@@ -1599,7 +1615,7 @@ function crewPacket(cid, how) {
     <div class="actions"><button type="button" class="dk" data-cphow="close">Close</button><button class="primary" data-cphow="save">Save</button></div>`);
   f.classList.add('wide');
   const sync = () => {
-    cp.note = f.cpnote.value; cp.important = f.cpimp.checked; cp.materials = f.cpmat.checked; cp.receipts = f.cprcpt.checked; cp.photos = f.cpphoto.checked;
+    cp.note = f.cpnote.value; cp.important = f.cpimp.checked; cp.materials = f.cpmat.checked; cp.receipts = f.cprcpt.checked; cp.photos = f.cpphoto.checked; if (f.cpequip) cp.equip = f.cpequip.checked;
     cp.phone = f.cpphone.value.trim(); cp.email = f.cpemail.value.trim();
     cp.files = new Set([...f.querySelectorAll('[data-cpf]')].filter((x) => x.checked).map((x) => Number(x.dataset.cpf)));
     f.querySelectorAll('tr[data-pi]').forEach((tr) => {
@@ -1611,9 +1627,9 @@ function crewPacket(cid, how) {
   f.oninput = f.onchange = sync;
   const save = async (extra) => {
     sync();
-    const r = await api(`/api/jobs/${cur.id}/crews/${cid}/packet`, { note: cp.note, important: cp.important, materials: cp.materials, receipts_on: cp.receipts, photos_on: cp.photos, file_ids: [...cp.files],
+    const r = await api(`/api/jobs/${cur.id}/crews/${cid}/packet`, { note: cp.note, important: cp.important, materials: cp.materials, receipts_on: cp.receipts, photos_on: cp.photos, equip_on: cp.equip, file_ids: [...cp.files],
       phone: cp.phone, email: cp.email, parts: partsFor(), ...extra }, 'PUT');
-    const cc = cur.crews.find((x) => x.id === cid); if (cc) { cc.parts = partsFor(); cc.receipts_on = cp.receipts; cc.photos_on = cp.photos; }
+    const cc = cur.crews.find((x) => x.id === cid); if (cc) { cc.parts = partsFor(); cc.receipts_on = cp.receipts; cc.photos_on = cp.photos; cc.equip_on = cp.equip; }
     return r;
   };
   let pTimer = null;
@@ -2411,6 +2427,7 @@ function tick() { $('#clock').textContent = new Date().toLocaleString([], { week
   $('#aiBtn').hidden = !aiOn();
   $('#gcBoardBtn').hidden = !gcOn();
   $('#calLink').hidden = !calOn();
+  $('#eqLink').hidden = !(me.business && me.business.equipment_enabled);
   $('#setupBtn').hidden = !isMgr || !canF('workflow'); $('#manageLink').hidden = !isMgr;
   tick(); setInterval(tick, 30000);
   await loadBoard();
