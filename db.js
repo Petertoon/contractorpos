@@ -746,6 +746,73 @@ ALTER TABLE job_files ADD COLUMN IF NOT EXISTS sent_by_crew_id INT REFERENCES jo
 ALTER TABLE job_files ADD COLUMN IF NOT EXISTS sent_by_name TEXT;
 CREATE INDEX IF NOT EXISTS job_files_sent_by_crew ON job_files(sent_by_crew_id) WHERE sent_by_crew_id IS NOT NULL;
 ALTER TABLE job_crews ADD COLUMN IF NOT EXISTS photos_on BOOLEAN NOT NULL DEFAULT FALSE;
+-- Equipment Maintenance add-on (v1.29)
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS equipment_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+CREATE TABLE IF NOT EXISTS equipment (
+  id SERIAL PRIMARY KEY,
+  business_id INT NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  unit_no TEXT,
+  kind TEXT,
+  make_model TEXT,
+  meter_type TEXT NOT NULL DEFAULT 'none' CHECK (meter_type IN ('none','hours','miles')),
+  meter INT NOT NULL DEFAULT 0 CHECK (meter >= 0),
+  status TEXT NOT NULL DEFAULT 'ok' CHECK (status IN ('ok','attention','down')),
+  status_note TEXT,
+  status_at TIMESTAMPTZ,
+  job_id INT REFERENCES jobs(id) ON DELETE SET NULL,
+  crew_id INT REFERENCES job_crews(id) ON DELETE SET NULL,
+  notes TEXT,
+  active BOOLEAN NOT NULL DEFAULT TRUE,
+  position INT NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS equipment_business ON equipment(business_id);
+CREATE INDEX IF NOT EXISTS equipment_job ON equipment(job_id);
+CREATE TABLE IF NOT EXISTS equipment_items (
+  id SERIAL PRIMARY KEY,
+  equipment_id INT NOT NULL REFERENCES equipment(id) ON DELETE CASCADE,
+  freq TEXT NOT NULL CHECK (freq IN ('daily','weekly','monthly')),
+  text TEXT NOT NULL,
+  position INT NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS equipment_items_eq ON equipment_items(equipment_id);
+CREATE TABLE IF NOT EXISTS equipment_services (
+  id SERIAL PRIMARY KEY,
+  equipment_id INT NOT NULL REFERENCES equipment(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  every INT NOT NULL CHECK (every > 0),
+  last_meter INT NOT NULL DEFAULT 0,
+  last_on DATE
+);
+CREATE TABLE IF NOT EXISTS equipment_checks (
+  id SERIAL PRIMARY KEY,
+  equipment_id INT NOT NULL REFERENCES equipment(id) ON DELETE CASCADE,
+  freq TEXT NOT NULL CHECK (freq IN ('daily','weekly','monthly')),
+  crew_id INT REFERENCES job_crews(id) ON DELETE SET NULL,
+  user_id INT REFERENCES users(id) ON DELETE SET NULL,
+  by_name TEXT,
+  meter INT,
+  results JSONB NOT NULL,
+  problems INT NOT NULL DEFAULT 0,
+  note TEXT,
+  photo_mime TEXT,
+  photo BYTEA,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS equipment_checks_eq ON equipment_checks(equipment_id, freq, created_at);
+CREATE TABLE IF NOT EXISTS equipment_log (
+  id SERIAL PRIMARY KEY,
+  equipment_id INT NOT NULL REFERENCES equipment(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  text TEXT NOT NULL,
+  meter INT,
+  user_id INT REFERENCES users(id) ON DELETE SET NULL,
+  by_name TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS equipment_log_eq ON equipment_log(equipment_id);
+ALTER TABLE job_crews ADD COLUMN IF NOT EXISTS equip_on BOOLEAN NOT NULL DEFAULT FALSE;
 -- A crew's link can add receipts only when the office switches it on.
 ALTER TABLE job_crews ADD COLUMN IF NOT EXISTS receipts_on BOOLEAN NOT NULL DEFAULT FALSE;
 -- shared = the crew can see this block on their phone link. Off (office only) until you turn it on.
