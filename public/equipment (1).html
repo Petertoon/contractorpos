@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Equipment</title>
+<script>try { document.documentElement.dataset.theme = localStorage.getItem('cp_theme') || 'dark'; } catch (e) { /* private mode */ }</script>
+<link rel="stylesheet" href="/style.css">
+<style>
+  body.cp { min-height: 100vh; }
+  .tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 12px 16px 0; }
+  .tools input { width: 220px; } .tools select { width: auto; }
+  .tools .spacer { flex: 1; }
+  .sumrow { display: flex; gap: 8px; flex-wrap: wrap; padding: 10px 16px 0; font-size: 14px; }
+  .sumrow span { padding: 4px 11px; border-radius: 99px; font-weight: 700; border: 1px solid var(--line); }
+  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; padding: 12px 16px 40px; }
+  .mc { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: rgba(127,127,127,.06); display: flex; flex-direction: column; gap: 7px; }
+  .mc.attention { border-color: #e0a800; box-shadow: inset 4px 0 0 #e0a800; }
+  .mc.down { border-color: #ef5350; box-shadow: inset 4px 0 0 #ef5350; }
+  .mc.retired { opacity: .55; }
+  .mc .top { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+  .mc h3 { margin: 0; font-size: 18px; } .mc h3 small { font-weight: 600; color: var(--muted); font-size: 13px; margin-left: 4px; }
+  .mc .sub { color: var(--muted); font-size: 13px; }
+  .pill { font-size: 12px; font-weight: 800; padding: 3px 9px; border-radius: 99px; white-space: nowrap; }
+  .p-ok { background: #1f3a24; color: #8fe3a5; } .p-attention { background: #4a3810; color: #f0d27a; } .p-down { background: #6e1e1c; color: #ffd2cf; }
+  html[data-theme=ranch] .p-ok { background: #c9efd3; color: #154d27; } html[data-theme=ranch] .p-attention { background: #fde9b5; color: #6b4a00; } html[data-theme=ranch] .p-down { background: #f6c9c6; color: #8a1c17; }
+  .snote { font-size: 13.5px; padding: 6px 9px; border-radius: 7px; background: rgba(224,168,0,.12); }
+  .mc.down .snote { background: rgba(239,83,80,.14); }
+  .where, .meter { font-size: 14px; }
+  .chips { display: flex; gap: 5px; flex-wrap: wrap; }
+  .chip { font-size: 12.5px; font-weight: 700; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--line); }
+  .c-done { background: #1f3a24; color: #8fe3a5; border-color: #2f7a45; } .c-due { background: #4a3810; color: #f0d27a; border-color: #b08a1e; }
+  .c-overdue, .c-svc-due { background: #6e1e1c; color: #ffd2cf; border-color: #ef5350; } .c-svc-soon { background: #4a3810; color: #f0d27a; border-color: #b08a1e; }
+  .c-none { opacity: .5; } .c-svc-ok { }
+  html[data-theme=ranch] .c-done { background: #c9efd3; color: #154d27; } html[data-theme=ranch] .c-due, html[data-theme=ranch] .c-svc-soon { background: #fde9b5; color: #6b4a00; }
+  html[data-theme=ranch] .c-overdue, html[data-theme=ranch] .c-svc-due { background: #f6c9c6; color: #8a1c17; }
+  button.chip { cursor: pointer; }
+  .acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+  .acts button { padding: 6px 10px; font-size: 13.5px; }
+  .empty { padding: 40px; text-align: center; color: var(--muted); grid-column: 1 / -1; }
+  .modal { max-width: 620px; }
+  .modal textarea { width: 100%; min-height: 120px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; box-sizing: border-box; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .tabs { display: flex; gap: 4px; margin: 6px 0 10px; border-bottom: 1px solid var(--line); }
+  .tabs button { background: transparent; border-radius: 8px 8px 0 0; padding: 8px 12px; color: inherit; opacity: .65; }
+  .tabs button.on { opacity: 1; box-shadow: inset 0 -3px 0 #7cc04a; font-weight: 800; }
+  html[data-theme=ranch] .tabs button.on { box-shadow: inset 0 -3px 0 #2f5a2a; }
+  .lists { display: grid; gap: 10px; } .lists label small { font-weight: 500; color: var(--muted); }
+  .svc { display: flex; justify-content: space-between; gap: 8px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--line); }
+  .svc small { display: block; color: var(--muted); }
+  .hist { max-height: 60vh; overflow: auto; }
+  .hrow { padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .hrow small { color: var(--muted); }
+  .hrow .bad { color: #ef5350; font-weight: 700; }
+  .muted { color: var(--muted); }
+</style>
+</head>
+<body class="cp">
+<div class="topbar">
+  <div class="brand">🚜 <span id="bizName">Equipment</span> <small style="font-size:14px;opacity:.75">Equipment</small></div>
+  <div class="spacer"></div>
+  <a href="/jobs">Job Board</a>
+  <a href="/admin" id="manageLink" hidden>Manage</a>
+  <button class="link" onclick="logout()">Log out</button>
+</div>
+<div class="tools">
+  <input id="q" placeholder="Search name, unit #, type…" autocomplete="off">
+  <select id="show"><option value="active">All machines</option><option value="needs">Needs attention / due</option><option value="retired">Retired</option></select>
+  <div class="spacer"></div>
+  <button class="primary" id="addBtn" hidden>＋ Add machine</button>
+</div>
+<div class="sumrow" id="sum"></div>
+<div id="grid"></div>
+<div class="modal-back" id="dlg"><form class="modal" id="dlgForm" autocomplete="off"></form></div>
+<script src="/app.js"></script>
+<script>
+let me, isMgr = false, list = [], starters = {}, places = null;
+const FREQS = ['daily', 'weekly', 'monthly'];
+const FN = { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly' };
+const ST = { ok: '✅ OK', attention: '⚠ Needs attention', down: '⛔ Down' };
+const ICON = { done: '✅', due: '🟡', overdue: '🔴', none: '–' };
+const unit = (m) => (m.meter_type === 'hours' ? 'h' : m.meter_type === 'miles' ? 'mi' : '');
+const num = (n) => Number(n || 0).toLocaleString('en-US');
+const fday = (d) => (d ? new Date(String(d).length === 10 ? d + 'T12:00:00' : d).toLocaleDateString([], { month: 'short', day: 'numeric' }) : '');
+const needs = (m) => m.status !== 'ok' || FREQS.some((f) => ['due', 'overdue'].includes(m.lists[f].state)) || m.services.some((s) => s.state !== 'ok');
+
+async function load() { const r = await api('/api/equipment'); list = r.machines; starters = r.starters; draw(); }
+function card(m) {
+  const where = m.job_id ? `📍 Job #${m.job_number} ${esc(m.job_name)}${m.crew ? ` · with <b>${esc(m.crew)}</b>` : ' · <i>no crew</i>'}` : '📍 In the yard';
+  return `<div class="mc ${m.status}${m.active ? '' : ' retired'}" data-m="${m.id}">
+    <div class="top"><div><h3>${esc(m.name)}${m.unit_no ? `<small>#${esc(m.unit_no)}</small>` : ''}</h3><div class="sub">${esc([m.kind, m.make_model].filter(Boolean).join(' · ') || ' ')}</div></div>
+      <span class="pill p-${m.status}">${ST[m.status]}</span></div>
+    ${m.status !== 'ok' && m.status_note ? `<div class="snote">${esc(m.status_note)}</div>` : ''}
+    <div class="where">${where}</div>
+    ${m.meter_type !== 'none' ? `<div class="meter">⏱ ${num(m.meter)} ${m.meter_type}</div>` : ''}
+    <div class="chips">${FREQS.map((f) => `<span class="chip c-${m.lists[f].state}" title="${m.lists[f].items.length} items${m.lists[f].last ? ' · last done ' + fday(m.lists[f].last) : ' · never done'}">${ICON[m.lists[f].state]} ${FN[f]}</span>`).join('')}</div>
+    ${m.services.length ? `<div class="chips">${m.services.map((s) => `<button type="button" class="chip c-svc-${s.state}" data-svcdone="${s.id}" title="Click when this service is done">🛢 ${esc(s.name)} ${s.state === 'due' ? 'DUE' : 'at'} ${num(s.next)} ${unit(m)}</button>`).join('')}</div>` : ''}
+    <div class="acts">
+      <button type="button" data-move>📍 Move</button>
+      <button type="button" data-hist>📜 History</button>
+      ${isMgr ? '<button type="button" data-edit>✎ Edit</button>' : ''}
+      ${isMgr && m.status !== 'down' ? '<button type="button" data-down>⛔ Mark down</button>' : ''}
+      ${isMgr && m.status !== 'ok' ? '<button type="button" data-fixed>✅ Fixed / back in service</button>' : ''}
+    </div></div>`;
+}
+function draw() {
+  const q = $('#q').value.trim().toLowerCase(), show = $('#show').value;
+  const act = list.filter((m) => m.active);
+  $('#sum').innerHTML = list.length ? `<span>${act.length} machine${act.length === 1 ? '' : 's'}</span>
+    <span class="p-attention">${act.filter((m) => m.status === 'attention').length} need attention</span><span class="p-down">${act.filter((m) => m.status === 'down').length} down</span>
+    <span>${act.filter((m) => FREQS.some((f) => ['due', 'overdue'].includes(m.lists[f].state))).length} with checks due</span>` : '';
+  let shown = list.filter((m) => (show === 'retired' ? !m.active : m.active) && (show !== 'needs' || needs(m)));
+  if (q) shown = shown.filter((m) => [m.name, m.unit_no, m.kind, m.make_model, m.job_name, m.crew].join(' ').toLowerCase().includes(q));
+  $('#grid').innerHTML = shown.map(card).join('') || `<div class="empty">${list.length ? 'No machines match.' : isMgr ? 'No machines yet. Click <b>＋ Add machine</b> to add your skid steer, trucks, trailers, generators…' : 'No machines yet.'}</div>`;
+}
+
+// ---------- dialogs ----------
+function openDlg(html) { const f = $('#dlgForm'); f.innerHTML = html; $('#dlg').classList.add('open'); setTimeout(() => { const x = f.querySelector('[data-focus]'); if (x) x.focus(); }, 30); return f; }
+function closeDlg() { $('#dlg').classList.remove('open'); const f = $('#dlgForm'); f.innerHTML = ''; f.onsubmit = null; f.onclick = null; f.onchange = null; }
+$('#dlg').addEventListener('mousedown', (e) => { if (e.target.id === 'dlg') closeDlg(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('#dlg').classList.contains('open')) closeDlg(); });
+const tryIt = (fn) => async (...a) => { try { await fn(...a); } catch (err) { toast(err.message, 'bad'); } };
+
+function detailsHtml(m) {
+  return `<div class="row2"><div><label>Name</label><input name="name" required maxlength="80" data-focus value="${esc(m ? m.name : '')}" placeholder="Bobcat skid steer"></div>
+      <div><label>Unit #</label><input name="unit_no" maxlength="30" value="${esc(m ? m.unit_no || '' : '')}" placeholder="12"></div></div>
+    <div class="row2"><div><label>Type</label><input name="kind" maxlength="60" list="kinds" value="${esc(m ? m.kind || '' : '')}" placeholder="Skid steer / loader"></div>
+      <div><label>Make / model</label><input name="make_model" maxlength="80" value="${esc(m ? m.make_model || '' : '')}" placeholder="Bobcat S650"></div></div>
+    <datalist id="kinds">${Object.keys(starters).map((k) => `<option value="${esc(k)}">`).join('')}</datalist>
+    <div class="row2"><div><label>Track service by</label><select name="meter_type">
+        <option value="none" ${m && m.meter_type === 'none' ? 'selected' : ''}>Nothing (checklists only)</option>
+        <option value="hours" ${!m || m.meter_type === 'hours' ? 'selected' : ''}>Hour meter</option>
+        <option value="miles" ${m && m.meter_type === 'miles' ? 'selected' : ''}>Miles (odometer)</option></select></div>
+      <div><label>Current reading</label><input name="meter" inputmode="numeric" value="${m ? m.meter : ''}" placeholder="0"></div></div>
+    <label>Notes</label><input name="notes" maxlength="1000" value="${esc(m ? m.notes || '' : '')}" placeholder="Serial #, where the key is, tire size…">`;
+}
+const detailsBody = (f) => ({ name: f.elements.name.value.trim(), unit_no: f.unit_no.value.trim(), kind: f.kind.value.trim(), make_model: f.make_model.value.trim(),
+  meter_type: f.meter_type.value, meter: f.meter.value, notes: f.notes.value.trim() });
+
+function addDialog() {
+  const f = openDlg(`<h2>＋ Add a machine</h2>${detailsHtml(null)}
+    <label>Start with a checklist</label><select name="starter"><option value="">None, I'll write my own</option>${Object.keys(starters).map((k) => `<option>${esc(k)}</option>`).join('')}</select>
+    <div class="muted" style="font-size:13px;margin-top:3px">You can change every item afterwards.</div>
+    <div class="actions"><button type="button" data-close>Cancel</button><button class="primary">Add machine</button></div>`);
+  f.kind.oninput = () => { if (starters[f.kind.value]) f.starter.value = f.kind.value; };
+  f.onclick = (e) => { if (e.target.closest('[data-close]')) closeDlg(); };
+  f.onsubmit = tryIt(async (e) => {
+    e.preventDefault();
+    const r = await api('/api/equipment', { ...detailsBody(f), starter: f.starter.value });
+    closeDlg(); toast('Machine added'); await load(); editDialog(list.find((m) => m.id === r.id), 'lists');
+  });
+}
+
+function editDialog(m, tab = 'details') {
+  const others = list.filter((x) => x.id !== m.id && FREQS.some((fr) => x.lists[fr].items.length));
+  const f = openDlg(`<h2>✎ ${esc(m.name)}${m.unit_no ? ' #' + esc(m.unit_no) : ''}</h2>
+    <div class="tabs">${[['details', 'Details'], ['lists', 'Checklists'], ['services', 'Service by ' + (m.meter_type === 'miles' ? 'miles' : 'hours')]].map(([k, n]) => `<button type="button" data-tab="${k}" class="${k === tab ? 'on' : ''}">${n}</button>`).join('')}</div>
+    <div data-pane="details" ${tab === 'details' ? '' : 'hidden'}>${detailsHtml(m)}
+      <div class="actions"><button type="button" class="danger" data-retire style="margin-right:auto">${m.active ? 'Retire' : 'Bring back'}</button><button type="button" data-close>Close</button><button class="primary" data-save="details">Save</button></div></div>
+    <div data-pane="lists" ${tab === 'lists' ? '' : 'hidden'}>
+      <div class="muted" style="font-size:13.5px">One item per line. The crew answers each one ✅ OK or ❌ Problem.</div>
+      <div class="lists">${FREQS.map((fr) => `<div><label>${FN[fr]} <small>(${m.lists[fr].items.length} items)</small></label><textarea name="l_${fr}" placeholder="${fr === 'daily' ? 'Engine oil level\nHydraulic fluid level\nWalk-around: leaks, damage' : ''}">${esc(m.lists[fr].items.map((i) => i.text).join('\n'))}</textarea></div>`).join('')}</div>
+      <div class="row2" style="margin-top:8px"><div><label>Replace with a starter list</label><select name="starter"><option value="">—</option>${Object.keys(starters).map((k) => `<option>${esc(k)}</option>`).join('')}</select></div>
+        <div><label>Copy from another machine</label><select name="copy"><option value="">—</option>${others.map((x) => `<option value="${x.id}">${esc(x.name)}${x.unit_no ? ' #' + esc(x.unit_no) : ''}</option>`).join('')}</select></div></div>
+      <div class="actions"><button type="button" data-close>Close</button><button class="primary" data-save="lists">Save checklists</button></div></div>
+    <div data-pane="services" ${tab === 'services' ? '' : 'hidden'}>
+      ${m.meter_type === 'none' ? '<div class="muted">Set "Track service by" to Hour meter or Miles on the Details tab first.</div>' : `
+      <div>${m.services.map((s) => `<div class="svc"><div><b>${esc(s.name)}</b> every ${num(s.every)} ${m.meter_type}<small>Last done at ${num(s.last_meter)} ${unit(m)}${s.last_on ? ' on ' + fday(s.last_on) : ''} · next at ${num(s.next)} ${unit(m)}</small></div>
+          <span class="chip c-svc-${s.state}">${s.state === 'due' ? 'DUE' : s.state === 'soon' ? 'Soon' : 'OK'}</span><button type="button" data-sdel="${s.id}" title="Remove">×</button></div>`).join('') || '<div class="muted">No services yet.</div>'}</div>
+      <label>Add a service</label>
+      <div class="row2"><input name="s_name" maxlength="80" placeholder="Oil change"><input name="s_every" inputmode="numeric" placeholder="Every how many ${m.meter_type}? (250)"></div>
+      <input name="s_last" inputmode="numeric" placeholder="Last done at (leave empty = now, ${num(m.meter)} ${unit(m)})" style="margin-top:8px">
+      <div class="actions"><button type="button" data-close>Close</button><button class="primary" data-save="services">Add service</button></div>`}</div>`);
+  f.onsubmit = (e) => e.preventDefault();
+  f.onclick = tryIt(async (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.tab) { $$('[data-tab]', f).forEach((x) => x.classList.toggle('on', x === b)); $$('[data-pane]', f).forEach((p) => { p.hidden = p.dataset.pane !== b.dataset.tab; }); return; }
+    if (b.dataset.close !== undefined) return closeDlg();
+    if (b.dataset.retire !== undefined) {
+      if (m.active && !confirm(`Retire ${m.name}? It leaves the list but keeps its history.`)) return;
+      await api(`/api/equipment/${m.id}`, { active: !m.active }, 'PUT'); closeDlg(); toast(m.active ? 'Retired' : 'Back on the list'); return load();
+    }
+    if (b.dataset.sdel) { await api(`/api/equipment/${m.id}/services/${b.dataset.sdel}`, null, 'DELETE'); await load(); return editDialog(list.find((x) => x.id === m.id), 'services'); }
+    if (b.dataset.save === 'details') { await api(`/api/equipment/${m.id}`, detailsBody(f), 'PUT'); toast('Saved'); await load(); return editDialog(list.find((x) => x.id === m.id), 'details'); }
+    if (b.dataset.save === 'lists') {
+      if (f.starter.value || f.copy.value) {
+        if (!confirm('Replace all three checklists?')) return;
+        await api(`/api/equipment/${m.id}/items`, f.copy.value ? { copy_from: Number(f.copy.value) } : { starter: f.starter.value }, 'PUT');
+      } else for (const fr of FREQS) await api(`/api/equipment/${m.id}/items`, { freq: fr, items: f['l_' + fr].value.split('\n') }, 'PUT');
+      toast('Checklists saved'); await load(); return editDialog(list.find((x) => x.id === m.id), 'lists');
+    }
+    if (b.dataset.save === 'services') {
+      await api(`/api/equipment/${m.id}/services`, { name: f.s_name.value.trim(), every: f.s_every.value, last_meter: f.s_last.value.trim() });
+      toast('Service added'); await load(); return editDialog(list.find((x) => x.id === m.id), 'services');
+    }
+  });
+}
+
+async function moveDialog(m) {
+  places = await api('/api/equipment/places');
+  const f = openDlg(`<h2>📍 Where is ${esc(m.name)}?</h2>
+    <label>Job</label><select name="job"><option value="">In the yard (not on a job)</option>${places.map((j) => `<option value="${j.id}" ${j.id === m.job_id ? 'selected' : ''}>#${j.job_number} ${esc(j.name)}${j.customer_name ? ' · ' + esc(j.customer_name) : ''}</option>`).join('')}</select>
+    <label>With which crew on that job?</label><select name="crew"></select>
+    <div class="muted" style="font-size:13px;margin-top:4px">The crew does the checks from their crew link (switch on 🔧 Equipment checks in 📤 Send to crew). No crew: every crew on that job with checks switched on can do them.</div>
+    <div class="actions"><button type="button" data-close>Cancel</button><button class="primary">Move</button></div>`);
+  const crews = () => { const j = places.find((x) => x.id === Number(f.job.value)); f.crew.innerHTML = '<option value="">No crew / whoever is on the job</option>' + (j ? j.crews.map((c) => `<option value="${c.id}" ${c.id === m.crew_id ? 'selected' : ''}>${esc(c.trade)}${c.name ? ' (' + esc(c.name) + ')' : ''}</option>`).join('') : ''); f.crew.disabled = !j; };
+  crews(); f.job.onchange = crews;
+  f.onclick = (e) => { if (e.target.closest('[data-close]')) closeDlg(); };
+  f.onsubmit = tryIt(async (e) => {
+    e.preventDefault();
+    await api(`/api/equipment/${m.id}/place`, { job_id: f.job.value ? Number(f.job.value) : null, crew_id: f.crew.value ? Number(f.crew.value) : null }, 'PUT');
+    closeDlg(); toast('Moved'); await load();
+  });
+}
+
+async function historyDialog(m) {
+  const h = await api(`/api/equipment/${m.id}/history`);
+  const rows = [...h.checks.map((c) => ({ at: c.created_at, html: `<div class="hrow"><b>${FN[c.freq]} check</b>${c.problems ? ` <span class="bad">⚠ ${c.problems} problem${c.problems === 1 ? '' : 's'}</span>` : ' · all OK'}
+      <br><small>${new Date(c.created_at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} · ${esc(c.by_name || '')}${c.meter != null ? ' · ' + num(c.meter) + ' ' + unit(m) : ''}</small>
+      ${c.results.filter((r) => !r.ok).map((r) => `<div class="bad">❌ ${esc(r.text)}: ${esc(r.note || '')}</div>`).join('')}${c.note ? `<div>📝 ${esc(c.note)}</div>` : ''}
+      ${c.has_photo ? `<div><a href="/api/equipment/${m.id}/checks/${c.id}/photo" target="_blank" rel="noopener">📷 Photo</a></div>` : ''}</div>` })),
+    ...h.log.map((l) => ({ at: l.created_at, html: `<div class="hrow">${{ service: '🛢', move: '📍', status: '🔧' }[l.kind] || '•'} ${esc(l.text)}<br><small>${new Date(l.created_at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}${l.by_name ? ' · ' + esc(l.by_name) : ''}${l.meter != null ? ' · ' + num(l.meter) + ' ' + unit(m) : ''}</small></div>` }))]
+    .sort((a, b) => new Date(b.at) - new Date(a.at));
+  const f = openDlg(`<h2>📜 ${esc(m.name)}${m.unit_no ? ' #' + esc(m.unit_no) : ''}</h2><div class="hist">${rows.map((r) => r.html).join('') || '<div class="muted">Nothing yet.</div>'}</div>
+    <div class="actions"><button type="button" data-close>Close</button></div>`);
+  f.onclick = (e) => { if (e.target.closest('[data-close]')) closeDlg(); };
+}
+
+$('#grid').addEventListener('click', tryIt(async (e) => {
+  const c = e.target.closest('[data-m]'); if (!c) return;
+  const m = list.find((x) => x.id === Number(c.dataset.m));
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.move !== undefined) return moveDialog(m);
+  if (b.dataset.hist !== undefined) return historyDialog(m);
+  if (b.dataset.edit !== undefined) return editDialog(m);
+  if (b.dataset.down !== undefined) {
+    const note = prompt(`Why is ${m.name} down? (crews will see it's out of service)`, m.status_note || ''); if (!note) return;
+    await api(`/api/equipment/${m.id}/status`, { status: 'down', note }, 'PUT'); toast(`${m.name} marked down`); return load();
+  }
+  if (b.dataset.fixed !== undefined) {
+    const note = prompt('What was done? (optional)', ''); if (note == null) return;
+    await api(`/api/equipment/${m.id}/status`, { status: 'ok', note }, 'PUT'); toast(`${m.name} back in service`); return load();
+  }
+  if (b.dataset.svcdone) {
+    const s = m.services.find((x) => x.id === Number(b.dataset.svcdone));
+    const at = prompt(`${s.name} done on ${m.name}. ${m.meter_type === 'hours' ? 'Hour meter' : 'Odometer'} reading now?`, String(m.meter)); if (at == null) return;
+    await api(`/api/equipment/${m.id}/services/${s.id}/done`, { meter: at.replace(/[^\d]/g, '') }); toast(`${s.name} recorded`); return load();
+  }
+}));
+$('#q').oninput = draw; $('#show').onchange = draw;
+$('#addBtn').onclick = addDialog;
+
+(async () => {
+  me = await api('/api/me'); backupNag(me);
+  if (!me.business) { location.href = '/admin#businesses'; return; }
+  applyBrand(me.business); topButton(me);
+  $('#bizName').textContent = me.business.name;
+  if (!me.business.equipment_enabled || !me.business.jobs_enabled) { $('#grid').innerHTML = '<div class="empty">Equipment maintenance is an add-on that is not turned on for this business. Ask ContractorPOS to turn it on.</div>'; $('.tools').hidden = true; return; }
+  isMgr = ['admin', 'owner', 'manager'].includes(me.user.role);
+  $('#addBtn').hidden = !isMgr; $('#manageLink').hidden = !isMgr;
+  await load();
+  const es = new EventSource('/api/jobs/events'); let t;
+  es.onmessage = (e) => { const m = JSON.parse(e.data); if (m.type !== 'equipment') return; clearTimeout(t); t = setTimeout(() => { if (!$('#dlg').classList.contains('open')) load().catch(() => {}); }, 300); };
+})().catch((e) => toast(e.message, 'bad'));
+</script>
+</body>
+</html>
