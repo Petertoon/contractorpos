@@ -51,6 +51,21 @@
   .rerr { color: #b3261e; font-weight: 600; min-height: 18px; margin-top: 6px; }
   .rok { padding: 12px; background: #e3f4e1; border-radius: 8px; font-weight: 700; margin-top: 10px; }
   .rrow { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #e3e3e3; }
+  .eq { border: 1px solid #cfd8c9; background: #fff; border-radius: 10px; padding: 10px 12px; margin-top: 10px; }
+  .eq.down { border-color: #c62828; } .eq.attention { border-color: #e0a800; }
+  .eqh { display: flex; justify-content: space-between; gap: 8px; font-size: 17px; } .eqh span { color: #666; font-size: 14px; }
+  .eqwarn { font-size: 14px; background: #fff6d6; border-radius: 6px; padding: 6px 8px; margin-top: 6px; }
+  .eqwarn.down { background: #fdecea; color: #b3261e; font-weight: 800; }
+  .eqbtns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .eqb { flex: 1; min-width: 92px; padding: 11px 6px; font-size: 15px; font-weight: 800; border-radius: 9px; border: 2px solid #ccc; background: #fff; }
+  .eqb.due { border-color: #e0a800; background: #fff6d6; } .eqb.overdue { border-color: #c62828; background: #fdecea; } .eqb.done { border-color: #2f9a4f; background: #e3f4e1; }
+  .eqb.sel { box-shadow: 0 0 0 3px #2f5a2a; }
+  .eqi { padding: 8px 0; border-bottom: 1px solid #eee; }
+  .eqt { font-size: 15.5px; font-weight: 600; margin-bottom: 6px; }
+  .eqyn { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .eqyn button { padding: 10px; font-size: 15px; border-radius: 8px; border: 2px solid #ccc; background: #fff; font-weight: 700; }
+  .eqyn button.on[data-ok="1"] { border-color: #2f9a4f; background: #e3f4e1; } .eqyn button.on[data-ok="0"] { border-color: #c62828; background: #fdecea; }
+  .eqnote, .eqmeter, .eqn { width: 100%; box-sizing: border-box; margin-top: 6px; }
   .pbtns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .pbtns .rbtn, .pbtns .rbtn2 { margin-top: 10px; }
   .pgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); gap: 6px; margin-top: 8px; }
@@ -78,6 +93,75 @@ async function postJson(url, body) {
 }
 const pList = (list) => (list && list.length ? `<div style="margin-top:12px;font-size:14px"><b>You sent ${list.length} photo${list.length === 1 ? '' : 's'}:</b>
   <div class="pgrid">${list.map((f) => `<a href="/api/public/crew/${t}/photos/${f.id}" target="_blank" rel="noopener" title="${esc(f.caption || '')}"><img src="/api/public/crew/${t}/photos/${f.id}" alt="" loading="lazy"></a>`).join('')}</div></div>` : '');
+// ---------- equipment checks ----------
+const FN = { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly' };
+const EIC = { done: '✅', due: '🟡', overdue: '🔴' };
+let eqData = [];
+function eqDraw() {
+  const box = document.getElementById('eList'); if (!box) return;
+  box.innerHTML = eqData.length ? eqData.map((m) => `<div class="eq ${m.status}" data-eq="${m.id}">
+      <div class="eqh"><b>${esc(m.name)}${m.unit_no ? ' #' + esc(m.unit_no) : ''}</b>${m.meter_type !== 'none' ? `<span>${Number(m.meter).toLocaleString()} ${m.meter_type}</span>` : ''}</div>
+      ${m.status === 'down' ? `<div class="eqwarn down">⛔ DOWN, do not use${m.status_note ? ': ' + esc(m.status_note) : ''}</div>` : m.status === 'attention' ? `<div class="eqwarn">⚠ The office knows about a problem${m.status_note ? ': ' + esc(m.status_note) : ''}</div>` : ''}
+      ${m.services.map((s) => `<div class="eqwarn">🛢 ${esc(s.name)} ${s.state === 'due' ? 'is DUE' : 'coming up'} at ${Number(s.next).toLocaleString()} ${m.meter_type}</div>`).join('')}
+      <div class="eqbtns">${['daily', 'weekly', 'monthly'].filter((f) => m.lists[f].items.length).map((f) => `<button type="button" class="eqb ${m.lists[f].state}" data-freq="${f}">${EIC[m.lists[f].state]} ${FN[f]}${m.lists[f].state === 'done' ? ' done' : ' check'}</button>`).join('') || '<span style="color:#777">No checklists set up yet.</span>'}</div>
+      <div class="eqform"></div></div>`).join('') : '<div style="color:#777">No equipment is assigned to your crew on this job.</div>';
+}
+function eqForm(card, m, freq) {
+  const items = m.lists[freq].items, form = card.querySelector('.eqform');
+  $$all(card, '.eqb').forEach((b) => b.classList.toggle('sel', b.dataset.freq === freq));
+  form.innerHTML = `<div class="eqlist">${items.map((it) => `<div class="eqi" data-item="${it.id}"><div class="eqt">${esc(it.text)}</div>
+      <div class="eqyn"><button type="button" data-ok="1">✅ OK</button><button type="button" data-ok="0">❌ Problem</button></div>
+      <input class="eqnote" placeholder="What's wrong?" maxlength="300" hidden></div>`).join('')}</div>
+    <button type="button" class="rbtn2 eqall" style="width:100%;margin-top:8px">✅ Mark everything OK</button>
+    ${m.meter_type !== 'none' ? `<label>${m.meter_type === 'hours' ? 'Hour meter' : 'Odometer'} reading now</label><input class="eqmeter" inputmode="numeric" placeholder="${Number(m.meter).toLocaleString()} or more">` : ''}
+    <label>Note (optional)</label><input class="eqn" maxlength="500" placeholder="Anything the office should know">
+    <input type="file" class="eqfile" accept="image/*" capture="environment" hidden>
+    <button type="button" class="rbtn2 eqph" style="width:100%;margin-top:8px">📷 Add a photo (optional)</button><div class="eqprev"></div>
+    <div class="rerr eqerr"></div>
+    <div style="display:flex;gap:8px;margin-top:8px"><button type="button" class="rbtn2 eqcancel">Cancel</button><button type="button" class="rbtn eqsend" style="margin:0">Send ${FN[freq].toLowerCase()} check</button></div>`;
+  let photo = null;
+  form.onclick = async (e) => {
+    const yn = e.target.closest('[data-ok]');
+    if (yn) {
+      const row = yn.closest('.eqi'); row.dataset.ans = yn.dataset.ok;
+      $$all(row, '[data-ok]').forEach((b) => b.classList.toggle('on', b === yn));
+      const n = row.querySelector('.eqnote'); n.hidden = yn.dataset.ok === '1'; if (!n.hidden) n.focus();
+      return;
+    }
+    if (e.target.closest('.eqall')) { $$all(form, '.eqi').forEach((row) => { if (row.dataset.ans !== '0') { row.dataset.ans = '1'; $$all(row, '[data-ok]').forEach((b) => b.classList.toggle('on', b.dataset.ok === '1')); row.querySelector('.eqnote').hidden = true; } }); return; }
+    if (e.target.closest('.eqph')) return form.querySelector('.eqfile').click();
+    if (e.target.closest('.eqcancel')) { form.innerHTML = ''; $$all(card, '.eqb').forEach((b) => b.classList.remove('sel')); return; }
+    const send = e.target.closest('.eqsend'); if (!send) return;
+    const err = form.querySelector('.eqerr'); err.textContent = '';
+    const results = $$all(form, '.eqi').map((row) => ({ item_id: Number(row.dataset.item), ok: row.dataset.ans === '1' ? true : row.dataset.ans === '0' ? false : null, note: row.querySelector('.eqnote').value.trim() }));
+    if (results.some((x) => x.ok === null)) { err.textContent = 'Answer every item: ✅ OK or ❌ Problem.'; return; }
+    if (results.some((x) => x.ok === false && x.note.length < 2)) { err.textContent = 'Say what is wrong for each ❌.'; return; }
+    const meterEl = form.querySelector('.eqmeter');
+    if (meterEl && !meterEl.value.trim()) { err.textContent = 'Type the reading.'; meterEl.focus(); return; }
+    send.disabled = true; send.textContent = 'Sending…';
+    try {
+      const r = await postJson(`/api/public/crew/${t}/equipment/${m.id}/check`, { freq, results, meter: meterEl ? meterEl.value.replace(/[^\d]/g, '') : null, note: form.querySelector('.eqn').value.trim(), photo });
+      const fresh = await (await fetch('/api/public/crew/' + encodeURIComponent(t))).json();
+      eqData = fresh.equipment || []; eqDraw();
+      const c2 = document.querySelector(`[data-eq="${m.id}"] .eqform`);
+      if (c2) c2.innerHTML = `<div class="rok">${r.problems ? `⚠ Sent. The office was told about ${r.problems} problem${r.problems === 1 ? '' : 's'}.` : '✅ Sent. All OK, thanks!'}</div>`;
+    } catch (x) { err.textContent = x.message; send.disabled = false; send.textContent = `Send ${FN[freq].toLowerCase()} check`; }
+  };
+  form.querySelector('.eqfile').onchange = async (e) => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    try { photo = await ReceiptKit.shrink(f, 1600); form.querySelector('.eqprev').innerHTML = `<img src="${photo}" alt="" style="max-width:100%;max-height:200px;border-radius:8px;margin-top:6px">`; } catch (x) { form.querySelector('.eqerr').textContent = x.message; }
+  };
+}
+const $$all = (root, sel) => [...root.querySelectorAll(sel)];
+function equipChecks(p) {
+  if (!document.getElementById('ebox')) return;
+  eqData = p.equipment || []; eqDraw();
+  document.getElementById('eList').addEventListener('click', (e) => {
+    const b = e.target.closest('.eqb'); if (!b) return;
+    const card = b.closest('[data-eq]'); const m = eqData.find((x) => x.id === Number(card.dataset.eq));
+    if (m) eqForm(card, m, b.dataset.freq);
+  });
+}
 function progressPhotos(p) {
   if (!document.getElementById('pbox')) return;
   let queue = [];
@@ -168,6 +252,7 @@ function receipts(p) {
     ${p.estimates.map((e) => `<h3>Material estimate: ${esc(e.name)}</h3>${e.summary ? `<div class="muted" style="color:#555;font-size:14px;margin-bottom:6px">${esc(e.summary)}</div>` : ''}
       <table><thead><tr><th>Item</th><th style="text-align:right">Qty</th></tr></thead><tbody>${e.materials.map((m) => `<tr><td>${esc(m.name)}${m.notes ? `<small>${esc(m.notes)}</small>` : ''}</td><td class="q">${esc(m.qty)} ${esc(m.unit || '')}</td></tr>`).join('')}</tbody></table>`).join('')}
     ${p.answers.map((a) => `<h3>Notes: ${esc(a.name)}</h3>${a.thread.map((x) => `<div class="qa"><b>${esc(x.q)}</b>${esc(x.a)}</div>`).join('')}`).join('')}
+    ${p.equip_on ? `<div class="rcpt" id="ebox"><h3>🔧 Equipment checks</h3><div id="eList"></div></div>` : ''}
     ${p.photos_on ? `<div class="rcpt" id="pbox"><h3>📷 Progress photos</h3>
       <div style="font-size:14px;color:#555">Show the office how the job is going. Snap a few photos and add a short note.</div>
       <input type="file" id="pCam" accept="image/*" capture="environment" hidden><input type="file" id="pPick" accept="image/*" multiple hidden>
@@ -183,6 +268,7 @@ function receipts(p) {
   document.getElementById('bar').hidden = false;
   receipts(p);
   progressPhotos(p);
+  equipChecks(p);
   // Tap a part to tick it off while loading the truck (only on this phone).
   document.querySelectorAll('.parts tbody tr').forEach((tr) => { tr.style.cursor = 'pointer'; tr.onclick = () => tr.classList.toggle('got'); });
   history.replaceState(null, '', location.pathname + location.hash);
