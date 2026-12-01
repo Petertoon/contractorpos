@@ -1,4 +1,4 @@
-[HANDOVER (97).md](https://github.com/user-attachments/files/35558829/HANDOVER.97.md)
+[HANDOVER (100).md](https://github.com/user-attachments/files/35694185/HANDOVER.100.md)
 # ContractorPOS — Build Handover
 
 Last updated: 2026-11-20 · Current version: **ContractorPOS v1.22**
@@ -456,3 +456,12 @@ Same rules, numbers and wording as MultiPOS v1.15 (SECURITY-HANDOVER.md). Code i
 - Photos land in the job's **Files** (`job_files` kind `photo`, name "Progress Nov 28, 4:09 PM · Electrician.jpg", `caption`, `sent_by_crew_id`, `sent_by_name`) with a 📷 crew tag. One history line per batch: "Progress photos added: 3 · caption".
 - **Office only until shared**: every photo in Files has **🔒 Office only / 👁 Customer sees it** (`show_customer`) and **✎** to change the caption. Shared photos appear under **Progress photos** on the customer's job link (`/j#token`), with caption and date; unshared ones return 404 to the customer.
 - Code: `progress.js`. Routes: `POST /api/public/crew/:token/photos {photo, caption, first, count}`, `GET /api/public/crew/:token/photos/:fid` (only that crew's own), `PUT /api/jobs/:id/files/:fid/customer {show}`, `PUT /api/jobs/:id/files/:fid/caption`, `GET /api/public/job/:token/photos/:fid`. Public job JSON has `photos`. Crew JSON has `photos_on`, `my_photos`.
+
+## 39. Equipment Maintenance add-on (ContractorPOS v1.29)
+- **Add-on** like Calendar/GC: `businesses.equipment_enabled`, admin **Businesses → 🚜 Equipment on/off**, `feats.needs('equipment')`, `me.can.equipment`. Off = no 🚜 button, page says it's an add-on, crew checks refused; nothing deleted.
+- **Page `/equipment`** (🚜 Equipment on the job board, "Equipment" in Manage): machine cards with status (✅ OK / ⚠ Needs attention / ⛔ Down + note), where it is, hour meter or miles, Daily/Weekly/Monthly chips (✅ done this period, 🟡 due, 🔴 overdue = last period missed too), service chips ("🛢 Oil change at 1,350 h", soon = within 10%, DUE). Filter: all / needs attention or due / retired; search.
+- Owners/managers: **＋ Add machine** (name, unit #, type, make/model, track by hours / miles / nothing, reading, notes; pick a starter checklist — Skid steer/loader, Excavator/trencher, Truck/trailer, Generator — typing a matching type picks it). **✎ Edit**: Details, **Checklists** (three boxes, one item per line; replace with a starter list or copy from another machine), **Service by hours/miles** (name, every N, last done at). Retire keeps history; Delete only with no checks. **⛔ Mark down** (reason required) and **✅ Fixed / back in service**. Anyone logged in: **📍 Move** (job + crew on that job, or the yard; logged on the job history), 🛢 service chip = service done (asks the reading), **📜 History** (checks with problems/notes/photo, services, moves, status changes).
+- **Crew link**: in 📤 Send to crew, **🔧 Crew does equipment checks from this link** (`job_crews.equip_on`). The crew sees machines placed with them plus machines on the job with no crew. Each list is a button (🟡 Daily check / ✅ Daily done). Every item ✅ OK or ❌ Problem (❌ needs a note), "Mark everything OK", reading required for metered machines (can't go down, sanity cap on jumps), optional note and photo. Down machines show "⛔ DOWN, do not use". 60 checks/crew/day.
+- A ❌ sets the machine to **⚠ Needs attention** with the problem text; the office decides Down or Fixed. Readings update the machine's meter, which drives service due.
+- Job ticket: **Equipment on site** section. Job history: moves and "Daily check: Bobcat skid steer · ⚠ 1 problem".
+- Tables: `equipment`, `equipment_items`, `equipment_services`, `equipment_checks` (results JSONB), `equipment_log`. Code: `equipment.js`. Periods use the business time zone; weeks start Monday.
