@@ -817,6 +817,38 @@ ALTER TABLE job_crews ADD COLUMN IF NOT EXISTS equip_on BOOLEAN NOT NULL DEFAULT
 ALTER TABLE job_crews ADD COLUMN IF NOT EXISTS receipts_on BOOLEAN NOT NULL DEFAULT FALSE;
 -- shared = the crew can see this block on their phone link. Off (office only) until you turn it on.
 ALTER TABLE sched_entries ADD COLUMN IF NOT EXISTS shared BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- v1.30: Voice orders (add-on). Each voice link is a person (crew lead, office) who can call in jobs and move them by voice.
+ALTER TABLE businesses ADD COLUMN IF NOT EXISTS voice_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+CREATE TABLE IF NOT EXISTS voice_links (
+  id SERIAL PRIMARY KEY,
+  business_id INT NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  token TEXT NOT NULL UNIQUE,
+  active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS voice_links_business ON voice_links(business_id);
+-- Every voice command, what was heard and what it did (for checking and for the daily limit).
+CREATE TABLE IF NOT EXISTS voice_log (
+  id SERIAL PRIMARY KEY,
+  business_id INT NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  link_id INT REFERENCES voice_links(id) ON DELETE SET NULL,
+  said TEXT NOT NULL,
+  action TEXT,
+  job_id INT REFERENCES jobs(id) ON DELETE SET NULL,
+  reply TEXT,
+  by_claude BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS voice_log_business ON voice_log(business_id, created_at);
+-- A job called in by voice sits in "📥 Called in" until someone checks it and puts it on the board.
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS called_in BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS called_in_by TEXT;
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS voice_said TEXT;
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS new_customer BOOLEAN NOT NULL DEFAULT FALSE;
+-- A move made by voice: the card moves right away but stays highlighted until someone confirms it (or sends it back).
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS voice_move JSONB;
 `;
 
 async function init() {
