@@ -46,6 +46,7 @@
   button.gcon { background: #ffedd5; color: #9a3412; }
   button.calon { background: #dbeafe; color: #1e3a8a; }
   button.eqon { background: #fde9b5; color: #6b4a00; }
+  button.vcon { background: #ede9fe; color: #4c1d95; }
   .addons { display: flex; flex-wrap: wrap; gap: 4px; min-width: 250px; max-width: 330px; } .addons button { white-space: nowrap; padding: 6px 10px; font-size: 14px; }
   .stat.refund b { color: #c0392b; }
   .badge { background: #e74c3c; color: #fff; border-radius: 99px; padding: 1px 7px; font-size: 12px; margin-left: 4px; }
@@ -76,6 +77,7 @@
     html[data-theme=dark] button.gcon { background: #3a2412; color: #fdba74; }
     html[data-theme=dark] button.calon { background: #182a3f; color: #9cc8ff; }
     html[data-theme=dark] button.eqon { background: #4a3810; color: #f0d27a; }
+    html[data-theme=dark] button.vcon { background: #2e1065; color: #c4b5fd; }
   }
 </style>
 </head>
@@ -247,7 +249,8 @@ async function showBusinesses() {
         <button class="${b.ai_enabled ? 'aion' : 'ghost'}" data-ai="${b.id}" data-on="${b.ai_enabled}" title="Claude add-on: ask about plans and photos, materials estimates. ${b.claude_month} request(s) this month">✨ Claude ${b.ai_enabled ? 'on' : 'off'}${b.claude_month ? ` · ${b.claude_month} this month` : ''}</button>
         <button class="${b.gc_enabled ? 'gcon' : 'ghost'}" data-gc="${b.id}" data-on="${b.gc_enabled}" title="General Contractor add-on: build the quote sub by sub">🏗 GC ${b.gc_enabled ? 'on' : 'off'}</button>
         <button class="${b.calendar_enabled ? 'calon' : 'ghost'}" data-cal="${b.id}" data-on="${b.calendar_enabled}" title="Crew Calendar add-on: schedule crews by day, phone links for crews">📅 Calendar ${b.calendar_enabled ? 'on' : 'off'}</button>
-        <button class="${b.equipment_enabled ? 'eqon' : 'ghost'}" data-eq="${b.id}" data-on="${b.equipment_enabled}" title="Equipment Maintenance add-on: daily/weekly/monthly checklists and service by hours/miles">🚜 Equipment ${b.equipment_enabled ? 'on' : 'off'}</button></div></td>
+        <button class="${b.equipment_enabled ? 'eqon' : 'ghost'}" data-eq="${b.id}" data-on="${b.equipment_enabled}" title="Equipment Maintenance add-on: daily/weekly/monthly checklists and service by hours/miles">🚜 Equipment ${b.equipment_enabled ? 'on' : 'off'}</button>
+        <button class="${b.voice_enabled ? 'vcon' : 'ghost'}" data-vc="${b.id}" data-on="${b.voice_enabled}" title="Voice orders add-on: call in new jobs and move jobs by voice (Siri Shortcut / phone link)">🎤 Voice ${b.voice_enabled ? 'on' : 'off'}</button></div></td>
       <td style="white-space:nowrap"><button class="primary" data-enter="${b.id}" title="${b.in_setup ? 'Setup days: opens without a code (logged)' : 'Needs a one-time code from the owner'}">${b.in_setup ? 'Open' : '🔒 Open'}</button> <button data-toggle="${b.id}" data-active="${b.active}">${b.active ? 'Turn off' : 'Turn on'}</button></td></tr>`).join('')
       || '<tr><td colspan="8" class="muted">No businesses yet. Create the first one.</td></tr>'}
     </tbody></table></div>`;
@@ -276,6 +279,8 @@ async function showBusinesses() {
     if (cb) { await api('/api/admin/businesses/' + cb.dataset.cal, { calendar_enabled: cb.dataset.on !== 'true' }, 'PUT'); showBusinesses(); return; }
     const eb = e.target.closest('[data-eq]');
     if (eb) { await api('/api/admin/businesses/' + eb.dataset.eq, { equipment_enabled: eb.dataset.on !== 'true' }, 'PUT'); showBusinesses(); return; }
+    const vb = e.target.closest('[data-vc]');
+    if (vb) { await api('/api/admin/businesses/' + vb.dataset.vc, { voice_enabled: vb.dataset.on !== 'true' }, 'PUT'); showBusinesses(); return; }
     if (ab) {
       const on = ab.dataset.on !== 'true';
       await api('/api/admin/businesses/' + ab.dataset.ai, { ai_enabled: on }, 'PUT'); showBusinesses(); return;
@@ -1035,7 +1040,7 @@ async function showSettings() {
           .map(([t, k]) => `<li>${me.can[k] ? '✅' : '➖'} ${t}${me.can[k] ? '' : ` <span class="muted">(${k === 'multi_location' ? 'Advanced' : 'Standard'})</span>`}</li>`).join('')}
         <li>👤 Logins: ${me.can.limits.users ? 'up to ' + me.can.limits.users : 'unlimited'}</li>
       </ul>
-      <div class="muted" style="margin-top:8px">Add-ons: ${[['🔑 Rentals', 'rentals'], ['QuickBooks', 'qbo'], ['✨ Claude', 'ai'], ['🏗 GC (Bid Builder + sub tracking)', 'gc'], ['📅 Crew Calendar', 'calendar'], ['🚜 Equipment maintenance', 'equipment']].map(([t, k]) => `${t} ${me.can[k] ? 'on' : 'off'}`).join(' · ')}</div>
+      <div class="muted" style="margin-top:8px">Add-ons: ${[['🔑 Rentals', 'rentals'], ['QuickBooks', 'qbo'], ['✨ Claude', 'ai'], ['🏗 GC (Bid Builder + sub tracking)', 'gc'], ['📅 Crew Calendar', 'calendar'], ['🚜 Equipment maintenance', 'equipment'], ['🎤 Voice orders', 'voice']].map(([t, k]) => `${t} ${me.can[k] ? 'on' : 'off'}`).join(' · ')}</div>
       <div class="muted" style="margin-top:6px">To change your plan or add-ons, contact ContractorPOS support.</div></div>` : ''}
     <div class="settings" id="loginBox"><h2 style="margin-top:0">My login &amp; backup email</h2>
       <label>Login email</label><input value="${esc(me.user.email)}" disabled>
