@@ -1,7 +1,8 @@
+[Uploading HANDOVER (12).md…]()
 [HANDOVER (100).md](https://github.com/user-attachments/files/35694185/HANDOVER.100.md)
 # ContractorPOS — Build Handover
 
-Last updated: 2026-11-20 · Current version: **ContractorPOS v1.22**
+Last updated: 2026-12-14 · Current version: **ContractorPOS v1.30**
 
 **ContractorPOS is a separate product from MultiPOS** (the store POS): its own GitHub repo, Render web service and database.
 Changes to one never affect the other. It started as a copy of MultiPOS v1.10, so sections 1–9 describe that shared foundation
@@ -465,3 +466,12 @@ Same rules, numbers and wording as MultiPOS v1.15 (SECURITY-HANDOVER.md). Code i
 - A ❌ sets the machine to **⚠ Needs attention** with the problem text; the office decides Down or Fixed. Readings update the machine's meter, which drives service due.
 - Job ticket: **Equipment on site** section. Job history: moves and "Daily check: Bobcat skid steer · ⚠ 1 problem".
 - Tables: `equipment`, `equipment_items`, `equipment_services`, `equipment_checks` (results JSONB), `equipment_log`. Code: `equipment.js`. Periods use the business time zone; weeks start Monday.
+
+## 40. Voice orders add-on (ContractorPOS v1.30)
+- **Add-on** `businesses.voice_enabled` (admin → Businesses → 🎤 Voice on/off; `feats.needs('voice')`). Code: `voice.js`; phone page `public/v.html` (`/v#token`).
+- **Voice links** (Board → 🎤 Voice, owners/managers): one per person (crew lead, office). Each shows its **phone link** (Android/any browser: open, ⋮ → Add to Home screen, tap 🎤) and the **Siri Shortcut** URL with setup steps: *Dictate Text* → *Get Contents of URL* (POST, JSON, field `text`) → *Speak Text*, named e.g. "Job board" → "Hey Siri, job board" / CarPlay steering-wheel button. Turn off / New link (old one stops). Recent voice commands list (what was heard, what it did, ✨ if Claude read it). Table `voice_links`; every command in `voice_log` (daily cap 300/business, 12/min per link).
+- **New job by voice** ("New job for Tom Miller, rebuild the back deck, about 4800…"): job created in the first phase with `jobs.called_in` = shown in a **📥 Called in** column in front of the board (virtual column, not a real job_columns row), with who called it in (`called_in_by`), the exact words (`voice_said`) and `new_customer` when the name isn't in the customer list (two matches, e.g. two Millers, also leaves the customer for the office to pick). It can't be moved (server refuses in `moveJobTo`) until someone opens it, checks details and clicks **✔ Put on the board** (`POST /api/jobs/:id/voice-accept`, anyone logged in).
+- **Move by voice** ("Move 1024 to framing", "Move the barn lean-to next"): the card really moves through `moveJobTo` (skips get the spoken words as the note) and gets `jobs.voice_move` {from, to, by, said, link}: **highlighted purple** on the board with ✔ Confirm / ↩ Send back on the card and a banner on the ticket. The caller also sees their unconfirmed moves on their phone page ("That's right" / "Send back"). Any normal move of the card clears the highlight (someone dealt with it). Never by voice: moving back, closing (last column), moving a job still in Called in.
+- **Where's 1024?** answers the phase.
+- Understanding: with the ✨ Claude add-on on, Claude (CLAUDE_VOICE_MODEL, default claude-haiku-5-5; logged in `claude_requests` kind `voice`) reads any wording against the customer list, open jobs and phases; otherwise (or if Claude can't be reached) simple patterns: "new job/order for <customer>, <what>, about <price>", "move <job # or name> to <phase>/next", "where's <job>". Replies are spoken back (phone page uses the browser's voice; Siri speaks the `?format=text` answer).
+- Tests: `tests/cv_voice.py` (31 checks, simulated microphone), `tests/cv_claude.py` (5, Claude stand-in), `tests/cv_smoke.py`.
