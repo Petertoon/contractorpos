@@ -69,6 +69,21 @@
   .gear { background: transparent; color: inherit; padding: 4px 6px; font-size: 18px; }
   .cards { padding: 8px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; }
   .empty { color: inherit; opacity: .6; text-align: center; padding: 16px 0; font-size: 14px; }
+  .jc.voicemv { box-shadow: 0 0 0 3px #a855f7, 0 0 14px rgba(168,85,247,.55); animation: vpulse 2.2s ease-in-out infinite; }
+  @keyframes vpulse { 50% { box-shadow: 0 0 0 3px #a855f7, 0 0 2px rgba(168,85,247,.2); } }
+  .vmtag { background: #6d28d9; color: #fff; border-radius: 6px; padding: 5px 7px; font-size: 12.5px; font-weight: 700; margin: -2px 26px 6px 0; }
+  .vmtag small { display: block; font-weight: 500; opacity: .85; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .vmtag .vmb { display: flex; gap: 5px; margin-top: 5px; } .vmtag button { flex: 1; padding: 4px 6px; font-size: 12.5px; border-radius: 5px; border: 0; font-weight: 800; cursor: pointer; }
+  .vmtag .vok { background: #fff; color: #4c1d95; } .vmtag .vno { background: rgba(255,255,255,.18); color: #fff; }
+  .jc.calledin { border-left-color: #7c3aed; } .citag { background: #ede9fe; color: #4c1d95; border-radius: 6px; padding: 3px 7px; font-size: 12.5px; font-weight: 700; margin-bottom: 5px; }
+  .col.inbox .colhead { background: #7c3aed; }
+  .vbanner { flex-basis: 100%; display: flex; gap: 12px; align-items: center; justify-content: space-between; background: #6d28d9; color: #fff; border-radius: 10px; padding: 10px 12px; margin-top: 4px; font-size: 14px; }
+  .vbanner.ci { background: #4c1d95; } .vbanner .muted { color: #ddd6fe !important; } .vbanner .warn { background: #fde68a; color: #713f12; border-radius: 6px; padding: 3px 8px; margin: 5px 0; font-weight: 700; display: inline-block; }
+  .vlinks { display: flex; flex-direction: column; gap: 8px; } .vl { border: 1px solid var(--jline, #3a3f49); border-radius: 10px; padding: 9px 11px; } .vl.off { opacity: .55; }
+  .vlh { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; } .vlh small { opacity: .7; } .vla { margin-left: auto; display: flex; gap: 5px; flex-wrap: wrap; } .vla button { padding: 5px 9px; font-size: 13px; }
+  .vsetup { margin-top: 8px; font-size: 13.5px; } .vstep { margin-bottom: 9px; } .vstep ol { margin: 5px 0 5px 18px; padding: 0; }
+  .vrow { display: flex; gap: 6px; margin-top: 5px; align-items: center; } .vrow input { flex: 1; font-size: 13px; }
+  .vlog { max-height: 220px; overflow: auto; font-size: 13.5px; } .vlog > div { padding: 6px 0; border-bottom: 1px solid var(--jline, #3a3f49); } .vlog small { display: block; opacity: .7; }
   .jc { background: var(--cardbg, var(--jcard)); color: var(--cardtx, var(--jink)); border-radius: 9px; border-left: 4px solid var(--c); padding: 9px 10px 10px; cursor: pointer; position: relative; }
   .jc:hover { filter: brightness(1.1); }
   .jc.dragging { opacity: .4; }
@@ -473,6 +488,7 @@
   <a href="/schedule" id="calLink" class="callink" hidden>📅 Crew Calendar</a>
   <a href="/equipment" id="eqLink" class="callink" hidden>🚜 Equipment</a>
   <a href="/snap" id="snapLink" class="callink" title="Snap a receipt with your phone">🧾 Receipt</a>
+  <button class="dk" id="voiceBtn" hidden title="Voice orders: call in and move jobs by voice">🎤 Voice</button>
   <input id="search" placeholder="Search job #, name, customer…" autocomplete="off">
   <select id="viewSel" aria-label="Which jobs">
     <option value="">All jobs</option><option value="high">High priority</option><option value="owed">Balance owed</option>
@@ -638,17 +654,21 @@ function card(j, c, i) {
   if (j.crews_now) extra.push(`👷 ${esc(j.crews_now)}`); else if (j.crew) extra.push(`👷 ${esc(j.crew)}`);
   if (j.file_count) extra.push(`<span class="clip">📎 ${j.file_count} file${j.file_count === 1 ? '' : 's'}</span>`);
   if (i > 0 && !last) extra.push(`<span class="muted">In ${esc(c.name)} since ${shortDate(j.column_entered_at)}</span>`);
-  return `<div class="jc" draggable="true" data-job="${j.id}">
+  const vm = j.voice_move;
+  return `<div class="jc ${j.called_in ? 'calledin' : ''} ${vm ? 'voicemv' : ''}" draggable="${j.called_in ? 'false' : 'true'}" data-job="${j.id}">
+    ${vm ? `<div class="vmtag" title="“${esc(vm.said)}”">🎤 Moved by voice from ${esc(vm.from_name)}<small>by ${esc(vm.by)} · “${esc(vm.said)}”</small>
+      <span class="vmb"><button class="vok" data-vok="${j.id}" title="Confirm the move">✔ Confirm</button><button class="vno" data-vno="${j.id}" title="Send it back to ${esc(vm.from_name)}">↩ Send back</button></span></div>` : ''}
+    ${j.called_in ? `<div class="citag">🎤 Called in${j.called_in_by ? ' by ' + esc(j.called_in_by) : ''}${j.new_customer ? ' · <b>new customer</b>' : ''}</div>` : ''}
     <div class="t"><span>#${j.job_number}</span>${esc(j.name)}</div>
     ${j.priority === 'high' ? '<div class="flag">⚑ High</div>' : ''}
-    ${!last && next ? `<button class="nx" data-next="${j.id}" title="Move to ${esc(next.name)}">›</button>` : ''}
+    ${!last && next && !j.called_in ? `<button class="nx" data-next="${j.id}" title="Move to ${esc(next.name)}">›</button>` : ''}
     ${j.back_reason ? `<div class="back" title="Moved back ${shortDate(j.back_at)}${j.back_by ? ' by ' + esc(j.back_by) : ''}">↩ Moved back: ${esc(j.back_reason)}</div>` : ''}
     ${j.description ? `<div class="d">${esc(j.description.split('\n')[0])}</div>` : ''}
     ${j.customer_name && j.customer_name !== j.name ? `<div class="d">👤 ${esc(j.customer_name)}</div>` : ''}
     ${moneyLines(j, i)}
     ${extra.map((x) => `<div class="m">${x}</div>`).join('')}
     ${j.progress > 0 && !last ? `<div class="m" style="display:flex;justify-content:space-between"><span></span><span>${j.progress}%</span></div><div class="bar"><i style="width:${j.progress}%"></i></div>` : ''}
-    ${btns.length ? `<div class="chips">${btns.map((b) => `<button class="chip ${j.status_label === b.label ? 'on' : ''}" style="--b:${b.color || '#3b82f6'}" data-btn="${b.k}" data-jid="${j.id}">${esc(b.label)}</button>`).join('')}</div>` : ''}
+    ${btns.length && !j.called_in ? `<div class="chips">${btns.map((b) => `<button class="chip ${j.status_label === b.label ? 'on' : ''}" style="--b:${b.color || '#3b82f6'}" data-btn="${b.k}" data-jid="${j.id}">${esc(b.label)}</button>`).join('')}</div>` : ''}
   </div>`;
 }
 // Cards sort themselves: by where their status button says (top, middle, bottom), then high priority first,
@@ -665,12 +685,18 @@ function sortCards(list, c) {
   return list.map((j, i) => ({ j, i })).sort((a, b) => rank(a.j) - rank(b.j)
     || (b.j.priority === 'high') - (a.j.priority === 'high') || a.i - b.i).map((x) => x.j);
 }
+// 📥 Called in (Voice add-on): jobs called in by voice wait here, in front of the first phase, until someone checks them.
+const CALLED_IN = { id: 'called', name: '📥 Called in', color: '#7c3aed', buttons: [] };
 function renderBoard() {
   const shown = jobs.filter(matches);
-  $('#counts').innerHTML = `<span>${shown.length} Total</span>` +
-    cols.map((c) => `<span style="--c:${c.color}">${shown.filter((j) => j.column_id === c.id).length} ${esc(c.name)}</span>`).join('');
-  $('#board').innerHTML = cols.map((c, i) => {
-    const list = sortCards(shown.filter((j) => j.column_id === c.id), c);
+  const inbox = shown.filter((j) => j.called_in);
+  const showInbox = voiceOn() || inbox.length;
+  $('#counts').innerHTML = `<span>${shown.length} Total</span>` + (showInbox ? `<span style="--c:${CALLED_IN.color}">${inbox.length} Called in</span>` : '') +
+    cols.map((c) => `<span style="--c:${c.color}">${shown.filter((j) => j.column_id === c.id && !j.called_in).length} ${esc(c.name)}</span>`).join('');
+  $('#board').innerHTML = (showInbox ? `<section class="col inbox" data-col="called" style="--c:${CALLED_IN.color}">
+      <div class="colhead"><div><b>📥 CALLED IN</b><small>${inbox.length} Job${inbox.length === 1 ? '' : 's'} • by voice, waiting to be checked</small></div></div>
+      <div class="cards">${inbox.map((j) => card(j, cols[0], 0)).join('') || '<div class="empty">Jobs called in by voice show up here first.</div>'}</div></section>` : '') + cols.map((c, i) => {
+    const list = sortCards(shown.filter((j) => j.column_id === c.id && !j.called_in), c);
     const nb = (c.buttons || []).filter((b) => b.enabled).length;
     return `<section class="col" data-col="${c.id}" style="${colVars(c)}">
       <div class="colhead"><div><b>${i + 1}. ${esc(c.name.toUpperCase())}</b><small>${list.length} Job${list.length === 1 ? '' : 's'} • ${nb} Button${nb === 1 ? '' : 's'}</small></div>
@@ -697,6 +723,11 @@ function syncTopScroll() {
 $('#board').addEventListener('click', async (e) => {
   const g = e.target.closest('[data-gear]');
   if (g) return columnSettings(Number(g.dataset.gear));
+  const vok = e.target.closest('[data-vok]'), vno = e.target.closest('[data-vno]');
+  if (vok || vno) {
+    e.stopPropagation();
+    return run(async () => { await api(`/api/jobs/${(vok || vno).dataset[vok ? 'vok' : 'vno']}/voice-${vok ? 'confirm' : 'undo'}`, {}); toast(vok ? 'Voice move confirmed' : 'Sent back'); await loadBoard(); });
+  }
   const nx = e.target.closest('[data-next]');
   if (nx) { e.stopPropagation(); return run(async () => { await api(`/api/jobs/${nx.dataset.next}/move`, { direction: 1 }); await loadBoard(); }); }
   const b = e.target.closest('[data-btn]');
@@ -905,6 +936,55 @@ function schedHtml(j) {
       || `<div class="muted">No crew days coming up${past ? ` (${past} past day${past === 1 ? '' : 's'})` : ''}.</div>`}
       <div><a href="/schedule${up.length ? '#' + up[0].day : ''}">📅 Open the crew calendar</a></div></div>`;
 }
+// Called in / moved by voice: shown across the top of the ticket until someone deals with it.
+function voiceBanner(j) {
+  if (j.called_in) return `<div class="vbanner ci"><div><b>📥 Called in by voice${j.called_in_by ? ' by ' + esc(j.called_in_by) : ''}.</b> ${j.voice_said ? `They said: “${esc(j.voice_said)}”` : ''}
+      ${j.new_customer ? '<div class="warn">⚠ New customer: this name isn\'t in your customer list. Check the customer in ✎ Edit details.</div>' : ''}
+      <div class="muted" style="font-size:12.5px">Check the name, customer and price (✎ Edit details), then put it on the board in ${esc((cols[0] || {}).name || 'the first phase')}.</div></div>
+    <button class="primary" id="vAccept">✔ Put on the board</button></div>`;
+  const vm = j.voice_move;
+  if (vm) return `<div class="vbanner"><div><b>🎤 ${esc(vm.by)} moved this from ${esc(vm.from_name)} to ${esc(vm.to_name)} by voice</b> · ${shortDate(vm.at)}<br><span class="muted">They said: “${esc(vm.said)}”</span></div>
+    <span style="display:flex;gap:6px"><button class="primary" id="vConfirm">✔ Confirm move</button><button class="dk" id="vUndo">↩ Send back to ${esc(vm.from_name)}</button></span></div>`;
+  return '';
+}
+// 🎤 Voice links (owners/managers): one per person who calls in or moves jobs by voice.
+async function voiceDialog() {
+  const links = await api('/api/voice/links');
+  const logRows = await api('/api/voice/log');
+  const url = (l) => `${location.origin}/v#${l.token}`;
+  const post = (l) => `${location.origin}/api/public/voice/${l.token}?format=text`;
+  const f = openModal(`<h2>🎤 Voice orders</h2>
+    <p class="muted" style="margin-top:0">Each person gets their own voice link. They call in new jobs ("New job for Tom Miller, rebuild the back deck, about 4800"), move jobs ("Move 1024 to framing") or ask "Where's 1024?". New jobs land in <b>📥 Called in</b> for you to check. Voice moves happen right away but stay <b>highlighted</b> until someone confirms them.${aiOn() ? ' ✨ Claude is on, so any wording works.' : ' Turn on the ✨ Claude add-on to understand any wording; without it, use the patterns above.'}</p>
+    <div class="vlinks">${links.map((l) => `<div class="vl ${l.active ? '' : 'off'}" data-l="${l.id}">
+      <div class="vlh"><b>${esc(l.name)}</b><small>${l.uses} command${l.uses === 1 ? '' : 's'}${l.last_used ? ' · last ' + shortDate(l.last_used) : ''}${l.active ? '' : ' · turned off'}</small>
+        <span class="vla">${l.active ? `<button type="button" class="dk" data-vsetup="${l.id}">📱 Set up phone</button>` : ''}<button type="button" class="dk" data-vtoggle="${l.id}">${l.active ? 'Turn off' : 'Turn on'}</button><button type="button" class="dk" data-vrenew="${l.id}" title="The old link stops working">New link</button></span></div>
+      <div class="vsetup" data-vs="${l.id}" hidden>
+        <div class="vstep"><b>Android, or any phone or laptop:</b> open this link in Chrome, tap ⋮ → <i>Add to Home screen</i>. Then it's one tap on 🎤 to talk.
+          <div class="vrow"><input readonly value="${esc(url(l))}"><button type="button" class="dk" data-copy="${esc(url(l))}">Copy</button><a href="${esc(url(l))}" target="_blank" rel="noopener" class="callink">Open</a></div></div>
+        <div class="vstep"><b>iPhone, hands-free ("Hey Siri, job board"):</b> in the <i>Shortcuts</i> app tap <b>+</b> and add these 4 actions:
+          <ol><li><b>Dictate Text</b> (stop listening: After Pause)</li>
+          <li><b>Get Contents of URL</b>: URL below · Method <b>POST</b> · Request Body <b>JSON</b> · add field <b>text</b> = <i>Dictated Text</i></li>
+          <li><b>Speak Text</b>: <i>Contents of URL</i></li></ol>
+          Name the shortcut <b>Job board</b> (or anything easy to say). Then "Hey Siri, job board", or the voice button on the steering wheel with CarPlay.
+          <div class="vrow"><input readonly value="${esc(post(l))}"><button type="button" class="dk" data-copy="${esc(post(l))}">Copy</button></div></div>
+        <div class="muted" style="font-size:12.5px">Keep these links private: anyone with one can call in and move jobs. Turn it off or make a new link if a phone is lost.</div></div></div>`).join('')
+      || '<div class="muted">No voice links yet. Add one for each crew lead or office person below.</div>'}</div>
+    <div class="vrow" style="margin-top:10px"><input id="vName" maxlength="60" placeholder="Name, e.g. Mike (crew lead)"><button type="button" class="primary" id="vAdd">＋ Add voice link</button></div>
+    ${logRows.length ? `<h3 style="margin:16px 0 6px">Recent voice commands</h3><div class="vlog">${logRows.slice(0, 15).map((r) => `<div><small>${shortDate(r.created_at)} · ${esc(r.name || '—')}${r.by_claude ? ' · ✨' : ''}</small>“${esc(r.said)}”<br><span class="muted">→ ${esc(r.reply || '')}</span>${r.job_id ? ` <a href="#job-${r.job_id}" data-vjob="${r.job_id}">open</a>` : ''}</div>`).join('')}</div>` : ''}
+    <div class="actions"><button type="button" class="primary" data-x>Done</button></div>`);
+  f.classList.add('wide');
+  f.onsubmit = (e) => e.preventDefault();
+  f.onclick = (e) => run(async () => {
+    const t = e.target;
+    if (t.closest('[data-x]')) return closeModal();
+    if (t.dataset.copy) { try { await navigator.clipboard.writeText(t.dataset.copy); } catch (er) { const i = t.previousElementSibling; i.select(); document.execCommand('copy'); } return toast('Copied'); }
+    if (t.dataset.vsetup) { const b = f.querySelector(`[data-vs="${t.dataset.vsetup}"]`); b.hidden = !b.hidden; return; }
+    if (t.dataset.vjob) { e.preventDefault(); closeModal(); return openTicket(Number(t.dataset.vjob)); }
+    if (t.dataset.vtoggle) { const l = links.find((x) => x.id === Number(t.dataset.vtoggle)); await api('/api/voice/links/' + l.id, { active: !l.active }, 'PUT'); return voiceDialog(); }
+    if (t.dataset.vrenew) { if (!confirm('Make a new link? The old one (and any Siri Shortcut using it) stops working.')) return; await api('/api/voice/links/' + t.dataset.vrenew, { renew: true }, 'PUT'); toast('New link made'); return voiceDialog(); }
+    if (t.id === 'vAdd') { const n = $('#vName').value.trim(); if (!n) return toast('Type a name first', 'bad'); const r = await api('/api/voice/links', { name: n }); await voiceDialog(); const b = $(`[data-vs="${r.id}"]`); if (b) b.hidden = false; return; }
+  });
+}
 function renderTicket() {
   const j = cur, c = j.column || { name: '', color: '#444', buttons: [] };
   const locked = j.is_closed;
@@ -918,9 +998,10 @@ function renderTicket() {
     ${j.back_reason ? `<span class="back" style="margin:0;max-width:340px" title="${esc(j.back_reason)}">↩ Moved back${j.back_by ? ' by ' + esc(j.back_by) : ''}: ${esc(j.back_reason)}</span>` : ''}
     <div class="chips" style="margin:0">${btns.map((b) => `<button class="chip ${j.status_label === b.label ? 'on' : ''}" style="--b:${b.color || '#3b82f6'}" data-tbtn="${b.k}">${esc(b.label)}</button>`).join('')}</div>
     <div class="spacer" style="flex:1"></div>
-    ${i > 0 && isMgr ? '<button class="dk" id="tPrev">‹ Move back</button>' : ''}
-    ${i < j.columns_count - 1 ? `<button class="dk" id="tNext">Move to next ›</button>` : ''}
-    ${isMgr && j.columns_count > 2 ? '<button class="dk" id="tJump" title="Put this job in any phase">⏩ Move to…</button>' : ''}
+    ${i > 0 && isMgr && !j.called_in ? '<button class="dk" id="tPrev">‹ Move back</button>' : ''}
+    ${i < j.columns_count - 1 && !j.called_in ? `<button class="dk" id="tNext">Move to next ›</button>` : ''}
+    ${isMgr && j.columns_count > 2 && !j.called_in ? '<button class="dk" id="tJump" title="Put this job in any phase">⏩ Move to…</button>' : ''}
+    ${voiceBanner(j)}
     ${gcOn() && !locked ? '<button class="dk gcbtn" id="tGC">🏗 Bid Builder</button>' : ''}
     <button class="dk" id="tCrews">👷 Crews (${j.crews.length})</button>
     <button class="dk" onclick="editDetails()">Edit details</button>
@@ -931,6 +1012,8 @@ function renderTicket() {
     if (b) return run(async () => { const r = await api(`/api/jobs/${j.id}/button`, { index: Number(b.dataset.tbtn) }); if (r.moved) toast('Moved to the next column'); await refreshTicket(); });
     if (e.target.closest('#tGC')) return openBidBuilder(j.id);
     if (e.target.id === 'tCrews') { crewOpen = !crewOpen; renderTicket(); if (crewOpen) $('#crewBox').scrollIntoView({ block: 'nearest' }); return; }
+    if (e.target.id === 'vAccept') return run(async () => { await api(`/api/jobs/${j.id}/voice-accept`, {}); toast('On the board'); await refreshTicket(); loadBoard(); });
+    if (e.target.id === 'vConfirm' || e.target.id === 'vUndo') return run(async () => { await api(`/api/jobs/${j.id}/voice-${e.target.id === 'vConfirm' ? 'confirm' : 'undo'}`, {}); toast(e.target.id === 'vConfirm' ? 'Voice move confirmed' : 'Sent back'); await refreshTicket(); loadBoard(); });
     if (e.target.id === 'tNext') return run(async () => { await api(`/api/jobs/${j.id}/move`, { direction: 1 }); toast('Moved'); await refreshTicket(); });
     if (e.target.id === 'tPrev') return moveBackDialog(j).then((ok) => ok && refreshTicket());
     if (e.target.id === 'tJump') return jumpDialog(j).then((ok) => ok && refreshTicket());
@@ -1704,6 +1787,7 @@ function crewPacket(cid, how) {
 // Company, phone, what's included and the sub's bid PDF/pictures are behind ✎ on each row.
 const gcOn = () => !!(me && me.business && me.business.gc_enabled);
 const calOn = () => !!(me && me.business && me.business.calendar_enabled);
+const voiceOn = () => !!(me && me.business && me.business.voice_enabled);
 const canF = (k) => !me || !me.can || me.can[k] !== false;
 let gcIdx = null; // crew being edited from the Bid Builder (for re-showing it after a file upload)
 let bb = null;
@@ -2428,6 +2512,8 @@ function tick() { $('#clock').textContent = new Date().toLocaleString([], { week
   $('#gcBoardBtn').hidden = !gcOn();
   $('#calLink').hidden = !calOn();
   $('#eqLink').hidden = !(me.business && me.business.equipment_enabled);
+  $('#voiceBtn').hidden = !voiceOn();
+  $('#voiceBtn').onclick = () => run(voiceDialog);
   $('#setupBtn').hidden = !isMgr || !canF('workflow'); $('#manageLink').hidden = !isMgr;
   tick(); setInterval(tick, 30000);
   await loadBoard();
