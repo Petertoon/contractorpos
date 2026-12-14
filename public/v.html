@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#4c1d95">
+<title>Job board voice</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f4f2f8; font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #1d1b22; padding: 12px 12px 60px; }
+  .wrap { max-width: 560px; margin: 0 auto; }
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .head img { max-height: 38px; max-width: 150px; }
+  .head b { font-size: 15px; } .head small { color: #6b6478; }
+  .mic { display: block; width: 100%; margin: 14px 0 8px; border: 0; border-radius: 22px; padding: 34px 10px; font-size: 26px; font-weight: 900; color: #fff;
+    background: #6d28d9; box-shadow: 0 6px 20px rgba(109,40,217,.35); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .mic .big { font-size: 64px; display: block; line-height: 1; margin-bottom: 8px; }
+  .mic.on { background: #c0262d; animation: pulse 1.2s ease-in-out infinite; box-shadow: 0 6px 24px rgba(192,38,45,.45); }
+  .mic:disabled { opacity: .6; }
+  @keyframes pulse { 50% { transform: scale(.98); } }
+  .hint { text-align: center; color: #6b6478; font-size: 14px; }
+  .heard { background: #fff; border-radius: 12px; padding: 12px 14px; margin-top: 10px; font-size: 17px; min-height: 48px; box-shadow: 0 1px 8px rgba(0,0,0,.05); }
+  .heard small { display: block; color: #6b6478; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; margin-bottom: 3px; }
+  .reply { background: #ede9fe; color: #3b0764; border-radius: 12px; padding: 12px 14px; margin-top: 8px; font-size: 17px; font-weight: 600; }
+  .reply.bad { background: #fee2e2; color: #7f1d1d; }
+  .type { display: flex; gap: 6px; margin-top: 10px; }
+  .type input { flex: 1; padding: 12px; font-size: 16px; border: 1px solid #d4cfe0; border-radius: 10px; }
+  .type button { padding: 12px 16px; font-size: 16px; font-weight: 800; border: 0; border-radius: 10px; background: #4c1d95; color: #fff; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: #6b6478; margin: 22px 2px 8px; }
+  .card { background: #fff; border-radius: 12px; padding: 12px 14px; margin-bottom: 8px; box-shadow: 0 1px 8px rgba(0,0,0,.05); border-left: 6px solid #a855f7; }
+  .card.ci { border-left-color: #7c3aed; } .card.ok { border-left-color: #9ca3af; opacity: .8; }
+  .card .n { font-weight: 800; font-size: 16px; } .card .n span { color: #8b8596; margin-right: 4px; }
+  .card .m { font-size: 14px; color: #4b4556; margin-top: 3px; } .card .s { font-size: 13px; color: #7a7386; font-style: italic; margin-top: 3px; }
+  .btns { display: flex; gap: 8px; margin-top: 10px; }
+  .btns button { flex: 1; padding: 13px; font-size: 16px; font-weight: 800; border-radius: 10px; border: 0; cursor: pointer; }
+  .yes { background: #15803d; color: #fff; } .no { background: #fff; color: #7f1d1d; border: 2px solid #fca5a5 !important; }
+  .tips { font-size: 14px; color: #4b4556; background: #fff; border-radius: 12px; padding: 10px 14px; } .tips li { margin: 4px 0; }
+  .err { margin: 18vh auto; max-width: 480px; background: #fff; border-radius: 12px; padding: 24px; text-align: center; font-size: 17px; }
+  .muted { color: #6b6478; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap" id="app"><div class="err">Loading…</div></div>
+<script>
+const T = location.hash.slice(1);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let d = null, rec = null, listening = false, busy = false, lastReply = null, lastHeard = '';
+async function call(path, body) {
+  const r = await fetch(`/api/public/voice/${encodeURIComponent(T)}${path}`, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { cache: 'no-store' });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(j.error || 'Something went wrong'), { status: r.status });
+  return j;
+}
+function speak(t) {
+  try { if (!window.speechSynthesis) return; speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.rate = 1.02; speechSynthesis.speak(u); } catch (e) { /* no voice */ }
+}
+function draw() {
+  const vm = d.to_confirm.filter((j) => j.voice_move);
+  const ci = d.called_in;
+  document.getElementById('app').innerHTML = `
+    <div class="head"><div>${d.logo_url ? `<img src="${esc(d.logo_url)}" alt="">` : ''}<b>${esc(d.business_name)}</b></div><small>🎤 ${esc(d.name)}</small></div>
+    <button class="mic ${listening ? 'on' : ''}" id="mic" ${SR ? '' : 'disabled'}><span class="big">${listening ? '⏺' : '🎤'}</span>${listening ? 'Listening… tap when done' : 'Tap and talk'}</button>
+    <div class="hint">${SR ? 'Say: “New job for Tom Miller, rebuild the back deck, about 4800” · “Move 1024 to framing” · “Where’s 1024?”' : 'This browser can’t listen. Use Chrome, or type below (the keyboard’s 🎙 key works too).'}</div>
+    ${lastHeard ? `<div class="heard"><small>I heard</small>${esc(lastHeard)}</div>` : ''}
+    ${lastReply ? `<div class="reply ${lastReply.bad ? 'bad' : ''}">${esc(lastReply.text)}</div>` : ''}
+    <form class="type" id="typeForm"><input id="typed" placeholder="Or type it here" autocomplete="off" enterkeyhint="send"><button>Send</button></form>
+    <h2>Moved by you, waiting for your OK (${vm.length})</h2>
+    ${vm.map((j) => `<div class="card"><div class="n"><span>#${j.job_number}</span>${esc(j.name)}</div>
+      <div class="m">${esc(j.voice_move.from_name)} → <b>${esc(j.voice_move.to_name)}</b>${j.customer_name ? ' · ' + esc(j.customer_name) : ''}</div>
+      <div class="s">“${esc(j.voice_move.said)}”</div>
+      <div class="btns"><button class="yes" data-ok="${j.id}">✔ That's right</button><button class="no" data-undo="${j.id}">↩ Send back</button></div></div>`).join('')
+      || '<div class="muted" style="padding:0 4px">Nothing waiting. Jobs you move by voice show up here so you can confirm them once you’ve stopped.</div>'}
+    ${ci.length ? `<h2>Called in by you this week</h2>${ci.map((j) => `<div class="card ci ${j.called_in ? '' : 'ok'}"><div class="n"><span>#${j.job_number}</span>${esc(j.name)}</div>
+      <div class="m">${esc(j.customer_name || 'No customer yet')}${j.new_customer ? ' · new customer' : ''} · ${j.called_in ? 'waiting for the office to check' : '✔ on the board'}</div></div>`).join('')}` : ''}
+    <h2>Tips</h2><ul class="tips"><li>Say the <b>job number</b> to move a job: “move ten twenty four to framing” or “move 1024 next”.</li>
+      <li>Moving back and closing jobs are done on the board, not by voice.</li>
+      <li>${d.smart ? '✨ Claude is on: say it any way you like.' : 'Start new jobs with “New job for…”, then the customer, then what it is.'}</li>
+      <li>Don’t look at the phone while driving. On iPhone, ask the office to set up “Hey Siri, job board”.</li></ul>`;
+}
+async function send(text) {
+  text = String(text || '').trim(); if (!text || busy) return;
+  busy = true; lastHeard = text; lastReply = { text: 'Working on it…' }; draw();
+  try { const r = await call('', { text }); d = r.page; lastReply = { text: r.say, bad: r.action === 'unknown' || r.action === 'refused' || r.action === 'ask' }; speak(r.say); }
+  catch (e) { lastReply = { text: e.message, bad: true }; speak(e.message); }
+  busy = false; draw();
+}
+function startListening() {
+  if (!SR || listening) return;
+  rec = new SR(); rec.lang = 'en-US'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
+  let finalText = '';
+  rec.onresult = (e) => { let t = ''; for (const r of e.results) t += r[0].transcript; finalText = t; lastHeard = t; const h = document.querySelector('.heard'); if (h) h.innerHTML = `<small>I heard</small>${esc(t)}`; else draw(); };
+  rec.onerror = (e) => { listening = false; lastReply = { text: e.error === 'not-allowed' ? 'The microphone is blocked. Allow it in the browser’s site settings.' : e.error === 'no-speech' ? 'I didn’t hear anything. Tap and try again.' : 'Couldn’t listen: ' + e.error, bad: true }; draw(); };
+  rec.onend = () => { const was = listening; listening = false; draw(); if (was && finalText) send(finalText); };
+  try { speechSynthesis && speechSynthesis.cancel(); } catch (e) { /* ignore */ }
+  listening = true; lastReply = null; lastHeard = ''; draw(); rec.start();
+}
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.id === 'mic') { if (listening) { rec.stop(); } else startListening(); return; }
+  if (b.dataset.ok || b.dataset.undo) {
+    b.disabled = true;
+    try { d = await call(b.dataset.ok ? '/confirm' : '/undo', { job_id: Number(b.dataset.ok || b.dataset.undo) }); lastReply = { text: b.dataset.ok ? '✔ Confirmed.' : '↩ Sent back.' }; }
+    catch (er) { lastReply = { text: er.message, bad: true }; }
+    draw();
+  }
+});
+document.addEventListener('submit', (e) => { if (e.target.id === 'typeForm') { e.preventDefault(); const v = document.getElementById('typed').value; send(v); } });
+async function load() {
+  try { d = await call(''); draw(); } catch (e) { document.getElementById('app').innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+}
+if (!/^[0-9a-f]{32}$/.test(T)) document.getElementById('app').innerHTML = '<div class="err">This link isn’t complete. Ask the office to send it again.</div>';
+else { load(); document.addEventListener('visibilitychange', () => { if (!document.hidden && !listening && !busy) load(); }); }
+</script>
+</body>
+</html>
