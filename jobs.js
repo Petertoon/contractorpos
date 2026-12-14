@@ -142,6 +142,7 @@ module.exports = function setupJobs(app, deps) {
       `SELECT j.id, j.job_number, j.name, j.description, j.customer_name, j.customer_phone, j.job_address, j.column_id,
               j.status_label, j.priority, j.crew, j.start_date, j.progress, j.quoted_cents, j.tax_rate, j.tax_exempt,
               j.discount_cents, j.column_entered_at, j.closed_at, j.updated_at, j.back_reason, j.back_at, j.back_by, ${JOB_SUMS},
+              j.called_in, j.called_in_by, j.new_customer, j.voice_move,
               (SELECT count(*) FROM job_files f WHERE f.job_id = j.id)::int AS file_count,
               (SELECT string_agg(c.trade || COALESCE(' · ' || c.name, ''), ', ' ORDER BY c.id) FROM job_crews c
                 WHERE c.job_id = j.id AND c.column_id = j.column_id AND NOT c.done) AS crews_now
@@ -370,6 +371,7 @@ module.exports = function setupJobs(app, deps) {
   }
   // Moves a job to any column (one step, or a jump with ⏩ Move to…). Back needs a manager and a reason.
   async function moveJobTo(db, job, cols, to, user, reason) {
+    if (job.called_in) fail(400, 'This job was called in by voice. Check its details and click ✔ Put on the board first.');
     const from = job.column_index < 0 ? 0 : job.column_index;
     if (to === from) fail(400, `This job is already in ${cols[to].name}`);
     const direction = to < from ? -1 : 1;
@@ -388,7 +390,7 @@ module.exports = function setupJobs(app, deps) {
     await db.query(
       `UPDATE jobs SET column_id=$1, status_label=NULL, column_entered_at=now(), updated_at=now(),
          closed_at = CASE WHEN $2 THEN now() ELSE NULL END, back_reason=$4, back_at=CASE WHEN $4::text IS NULL THEN NULL ELSE now() END,
-       back_by=$5 WHERE id=$3`, [cols[to].id, to === last, job.id, why, why ? user.name : null]);
+       back_by=$5, voice_move=NULL WHERE id=$3`, [cols[to].id, to === last, job.id, why, why ? user.name : null]);
     const skipped = jump && direction > 0 ? cols.slice(from + 1, to).map((c) => c.name) : [];
     await log(db, job.id, user, `Moved ${direction < 0 ? 'back ' : ''}from ${cols[from].name} to ${cols[to].name}` + (to === last ? ' (job closed)' : '')
       + (skipped.length ? ` · skipped ${skipped.join(', ')}` : '') + (why ? ` · Reason: ${why}` : '') + (note ? ` · Note: ${note}` : ''));
@@ -1228,5 +1230,5 @@ module.exports = function setupJobs(app, deps) {
   }));
 
   // Used by jobfiles.js (attachments and Claude estimates).
-  return { notify, log, J, setJobCosts: (x) => { jobCosts = x; }, setProgress: (x) => { progress = x; }, setEquipment: (x) => { equipment = x; } };
+  return { notify, log, J, loadJob, columns, moveJobTo, setJobCosts: (x) => { jobCosts = x; }, setProgress: (x) => { progress = x; }, setEquipment: (x) => { equipment = x; } };
 };
