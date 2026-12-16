@@ -42,7 +42,7 @@ module.exports = function setupVoice(app, deps) {
     const r = await pool.query(`SELECT l.id, l.name, l.token, l.active, l.created_at,
         (SELECT count(*) FROM voice_log v WHERE v.link_id=l.id)::int AS uses,
         (SELECT max(created_at) FROM voice_log v WHERE v.link_id=l.id) AS last_used
-      FROM voice_links l WHERE l.business_id=$1 ORDER BY l.active DESC, lower(l.name)`, [req.user.business_id]);
+      FROM voice_links l WHERE l.business_id=$1 AND l.user_id IS NULL ORDER BY l.active DESC, lower(l.name)`, [req.user.business_id]);
     res.json(r.rows);
   }));
   app.post('/api/voice/links', ...JV, wrap(async (req, res) => {
@@ -409,9 +409,9 @@ They said: "${said.replace(/"/g, "'")}"`;
   }
   app.get('/api/public/voice/:token', wrap(async (req, res) => { res.set('Cache-Control', 'no-store'); res.json(await voicePage(await linkOf(req.params.token))); }));
   // What was said → do it → say the answer. ?format=text answers with just the sentence (for Siri Shortcuts).
-  app.post('/api/public/voice/:token', wrap(async (req, res) => {
-    const l = await linkOf(req.params.token);
-    const said = String(req.body.text || req.body.said || '').replace(/\s+/g, ' ').trim().slice(0, 1000);
+  // One command from a voice link or the board mic: limits, do it, remember the job, log it.
+  async function runCommand(l, raw) {
+    const said = String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 1000);
     let out;
     if (!said) out = { say: 'I didn\'t hear anything. Try again.', action: 'none' };
     else {
@@ -425,6 +425,20 @@ They said: "${said.replace(/"/g, "'")}"`;
       await pool.query('INSERT INTO voice_log (business_id, link_id, said, action, job_id, reply, by_claude) VALUES ($1,$2,$3,$4,$5,$6,$7)',
         [l.business_id, l.id, said, out.action, out.job_id, out.say, !!out.by_claude]);
     }
+    return out;
+  }
+  // 🎤 Talk on the job board (anyone logged in, Voice add-on on): same commands, done as that person.
+  app.post('/api/voice/command', ...JV, wrap(async (req, res) => {
+    let l = (await pool.query('SELECT * FROM voice_links WHERE business_id=$1 AND user_id=$2', [req.user.business_id, req.user.id])).rows[0];
+    if (!l) l = (await pool.query(`INSERT INTO voice_links (business_id, name, token, user_id) VALUES ($1,$2,$3,$4)
+      ON CONFLICT (business_id, user_id) WHERE user_id IS NOT NULL DO UPDATE SET name=EXCLUDED.name RETURNING *`, [req.user.business_id, req.user.name, newToken(), req.user.id])).rows[0];
+    const b = (await pool.query('SELECT ai_enabled FROM businesses WHERE id=$1', [req.user.business_id])).rows[0];
+    l.name = req.user.name; l.ai_enabled = b.ai_enabled;
+    res.json(await runCommand(l, req.body.text));
+  }));
+  app.post('/api/public/voice/:token', wrap(async (req, res) => {
+    const l = await linkOf(req.params.token);
+    const out = await runCommand(l, req.body.text || req.body.said);
     if (req.query.format === 'text') return res.type('text/plain').send(out.say);
     res.json({ ...out, page: await voicePage(l) });
   }));
