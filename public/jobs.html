@@ -77,6 +77,11 @@
   .vmtag .vok { background: #fff; color: #4c1d95; } .vmtag .vno { background: rgba(255,255,255,.18); color: #fff; }
   .jc.calledin { border-left-color: #7c3aed; } .citag { background: #ede9fe; color: #4c1d95; border-radius: 6px; padding: 3px 7px; font-size: 12.5px; font-weight: 700; margin-bottom: 5px; }
   .col.inbox .colhead { background: #7c3aed; }
+  #newJob.hasdraft { background: #d97706; box-shadow: 0 0 0 3px rgba(217,119,6,.3); }
+  .draftnote { background: #fef3c7; color: #713f12; border-radius: 8px; padding: 8px 10px; font-size: 14px; margin: 4px 0 6px; }
+  .linkbtn { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; font-weight: 700; }
+  .leaveask { position: sticky; bottom: -1px; margin: 12px -4px -4px; padding: 12px; border-radius: 10px; background: #7c2d12; color: #fff; box-shadow: 0 -6px 18px rgba(0,0,0,.25); }
+  .leaveask .la { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; } .leaveask .la button { flex: 1; min-width: 120px; }
   .vbanner { flex-basis: 100%; display: flex; gap: 12px; align-items: center; justify-content: space-between; background: #6d28d9; color: #fff; border-radius: 10px; padding: 10px 12px; margin-top: 4px; font-size: 14px; }
   .vbanner.ci { background: #4c1d95; } .vbanner .muted { color: #ddd6fe !important; } .vbanner .warn { background: #fde68a; color: #713f12; border-radius: 6px; padding: 3px 8px; margin: 5px 0; font-weight: 700; display: inline-block; }
   .vlinks { display: flex; flex-direction: column; gap: 8px; } .vl { border: 1px solid var(--jline, #3a3f49); border-radius: 10px; padding: 9px 11px; } .vl.off { opacity: .55; }
@@ -552,17 +557,22 @@ const METHOD = { cash: 'Cash', card: 'Card', check: 'Check', other: 'Other' };
 
 // ---------- small dialog helper ----------
 let mResolve = null;
+// mGuard: a dialog can stop itself being closed by a click outside, Esc or Cancel (returns true when it handled it,
+// e.g. by asking "keep working / save for later / discard"). Saving a form calls closeModal() directly.
+let mGuard = null;
+function tryCloseModal() { if (mGuard && mGuard()) return; closeModal(); }
 function openModal(html) {
-  const mb = $('#mBody'); mb.onclick = mb.oninput = mb.onchange = null; mb.classList.remove('wide');
+  mGuard = null;
+  const mb = $('#mBody'); mb.onclick = mb.oninput = mb.onchange = null; mb.classList.remove('wide'); delete mb.dataset.form; delete mb.dataset.start;
   $('#mBody').innerHTML = html;
   $('#m').classList.add('open');
   const f = $('#mBody input:not([type=hidden]):not([type=checkbox]), #mBody select, #mBody textarea');
   if (f && window.innerWidth > 700) setTimeout(() => f.focus(), 30);
   return $('#mBody');
 }
-function closeModal() { $('#m').classList.remove('open'); $('#mBody').innerHTML = ''; if (typeof gcIdx !== 'undefined') gcIdx = null; if (typeof cp !== 'undefined') cp = null; }
-$('#m').addEventListener('mousedown', (e) => { if (e.target.id === 'm') closeModal(); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if ($('#m').classList.contains('open')) closeModal(); else if (bb) bbLeave(bbClose); else if (openId) closeTicket(); } });
+function closeModal() { mGuard = null; $('#m').classList.remove('open'); $('#mBody').innerHTML = ''; if (typeof gcIdx !== 'undefined') gcIdx = null; if (typeof cp !== 'undefined') cp = null; }
+$('#m').addEventListener('mousedown', (e) => { if (e.target.id === 'm') tryCloseModal(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if ($('#m').classList.contains('open')) tryCloseModal(); else if (bb) bbLeave(bbClose); else if (openId) closeTicket(); } });
 // ⏩ Move to…: put a job in any phase. Going back still needs a reason; skipping ahead can have a note.
 function jumpDialog(j) {
   const ci = cols.findIndex((c) => c.id === j.column_id);
@@ -792,7 +802,7 @@ function jobForm(j = {}) {
     <label class="check"><input type="checkbox" name="tax_exempt" ${j.tax_exempt ? 'checked' : ''}> Tax exempt (no sales tax on this job)</label>
     <div class="err" id="fErr"></div>
     <div class="actions">${j.id && isMgr ? '<button type="button" class="danger" id="delJob" style="margin-right:auto">Delete</button>' : ''}
-      <button type="button" class="dk" onclick="closeModal()">Cancel</button><button class="primary" id="saveJob">${j.id ? 'Save' : 'Create job'}</button></div>`;
+      <button type="button" class="dk" onclick="tryCloseModal()">Cancel</button><button class="primary" id="saveJob">${j.id ? 'Save' : 'Create job'}</button></div>`;
 }
 function readJobForm(f) {
   const v = Object.fromEntries(new FormData(f).entries());
@@ -816,25 +826,102 @@ function wireCustomerFind(f) {
   });
   f.customer_name.addEventListener('input', () => { f.customer_id.value = ''; });
 }
-$('#newJob').onclick = () => {
+// ---------- unfinished new job: saved as you type, picked up again with 📝 Finish job ----------
+const DRAFT_FIELDS = ['name', 'description', 'customer_name', 'customer_id', 'customer_phone', 'po_number', 'job_address', 'quoted', 'priority', 'crew', 'start_date', 'start_column_id', 'skip_note'];
+let jobDraft = null, draftTimer = null, draftLast = '';
+const formVals = (f) => { const d = {}; for (const k of DRAFT_FIELDS) if (f[k]) d[k] = f[k].value;
+  if (d.quoted != null && !(Number(String(d.quoted).replace(/[$,\s]/g, '')) > 0)) d.quoted = ''; /* the empty form shows 0.00 */
+  if (f.tax_exempt) d.tax_exempt = !!f.tax_exempt.checked; if (f.progress) d.progress = f.progress.value; return d; };
+const hasContent = (d) => ['name', 'description', 'customer_name', 'customer_phone', 'po_number', 'job_address', 'quoted', 'crew', 'start_date', 'skip_note'].some((k) => d[k] && String(d[k]).trim()) || !!d.tax_exempt || d.priority === 'high';
+const draftWhen = (t) => { const d = new Date(t); const today = d.toDateString() === new Date().toDateString(); return (today ? 'today ' : shortDate(t) + ' ') + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
+function drawNewJobBtn() {
+  const b = $('#newJob'); if (!b) return;
+  b.textContent = jobDraft ? '📝 Finish job' : '+ New job';
+  b.classList.toggle('hasdraft', !!jobDraft);
+  b.title = jobDraft ? `You have an unfinished job (${jobDraft.data.name || 'no name yet'}), saved ${draftWhen(jobDraft.updated_at)}` : '';
+}
+async function loadDraft() { try { jobDraft = await api('/api/job-draft'); } catch (e) { jobDraft = null; } drawNewJobBtn(); }
+async function saveDraft(f, keep) {
+  const d = formVals(f); const key = JSON.stringify(d);
+  if (key === draftLast) return; draftLast = key;
+  const opts = { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: key, credentials: 'same-origin', keepalive: !!keep };
+  await fetch('/api/job-draft', opts).catch(() => {});
+  jobDraft = hasContent(d) ? { data: d, updated_at: new Date().toISOString() } : null; drawNewJobBtn();
+}
+async function dropDraft() { clearTimeout(draftTimer); draftLast = ''; jobDraft = null; drawNewJobBtn(); await api('/api/job-draft', undefined, 'DELETE').catch(() => {}); }
+// "You haven't saved this" choices, shown at the bottom of the dialog instead of closing it.
+function leaveAsk(f, o) {
+  let box = f.querySelector('.leaveask');
+  if (!box) { box = document.createElement('div'); box.className = 'leaveask'; f.appendChild(box); }
+  box.innerHTML = `<b>${o.msg}</b><div class="la">${o.buttons.map((b, i) => `<button type="button" class="${b.cls || 'dk'}" data-la="${i}">${b.label}</button>`).join('')}</div>`;
+  box.onclick = (e) => { const b = e.target.closest('[data-la]'); if (!b) return; e.stopPropagation(); const fn = o.buttons[b.dataset.la].fn; if (fn) run(fn); else box.remove(); };
+  box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  const k = box.querySelector('[data-la="0"]'); if (k) k.focus();
+}
+function fillJobForm(f, d) {
+  for (const k of DRAFT_FIELDS) if (f[k] && d[k] != null) f[k].value = d[k];
+  if (f.tax_exempt) f.tax_exempt.checked = !!d.tax_exempt;
+  if ($('#startCol')) $('#startCol').dispatchEvent(new Event('change'));
+  if (d.customer_id) $('#custList').innerHTML = `<div class="muted" style="margin-top:4px">✓ Linked to saved customer ${esc(d.customer_name || '')}</div>`;
+}
+$('#newJob').onclick = () => run(async () => {
+  await loadDraft();
   const f = openModal(jobForm());
+  f.dataset.form = 'new';
   wireCustomerFind(f);
   if ($('#startCol')) $('#startCol').onchange = (e) => {
     const i = cols.findIndex((c) => c.id === Number(e.target.value));
     $('#startNote').textContent = i > 0 ? `⏩ Skips ${cols.slice(0, i).map((c) => c.name).join(', ')}. Your note goes in the job history.` : 'Rush job? Pick a later phase to skip ahead.';
     $('#skipBox').hidden = i <= 0; f.skip_note.required = i > 0;
   };
+  draftLast = '';
+  if (jobDraft) {
+    fillJobForm(f, jobDraft.data); draftLast = JSON.stringify(formVals(f));
+    f.querySelector('h2').insertAdjacentHTML('afterend', `<div class="draftnote">📝 Picking up your unfinished job, saved ${draftWhen(jobDraft.updated_at)}. <button type="button" class="linkbtn" id="draftNew">Start over</button></div>`);
+    $('#draftNew').onclick = () => run(async () => { if (!confirm('Throw away the unfinished job and start a new one?')) return; await dropDraft(); closeModal(); $('#newJob').click(); });
+  }
+  const soon = () => { clearTimeout(draftTimer); draftTimer = setTimeout(() => saveDraft(f), 700); };
+  f.oninput = f.onchange = f.onclick = soon; // reset by openModal, so they never follow the dialog into another form
+  mGuard = () => {
+    const d = formVals(f);
+    if (!hasContent(d)) { dropDraft(); return false; }
+    leaveAsk(f, { msg: `You haven't created this job yet${d.name ? ` (“${esc(d.name)}”)` : ''}.`, buttons: [
+      { label: 'Keep working', cls: 'primary' },
+      { label: '💾 Save for later', fn: async () => { clearTimeout(draftTimer); draftLast = ''; await saveDraft(f); closeModal(); toast('Saved. Click 📝 Finish job to pick it up.'); } },
+      { label: '🗑 Discard', cls: 'danger', fn: async () => { await dropDraft(); closeModal(); toast('Discarded'); } }] });
+    return true;
+  };
   $('#saveJob').onclick = () => run(async () => {
     if (!f.reportValidity()) return;
     const body = readJobForm(f);
     const r = await api('/api/jobs', body);
     const sc = cols.find((c) => c.id === Number(body.start_column_id));
+    await dropDraft();
     closeModal(); toast(`Job #${r.job_number} created${sc && sc.id !== cols[0].id ? ' in ' + sc.name : ''}`); await loadBoard();
   });
-};
+});
+// Leaving the page (closing the tab, going to another page) with a half-done form: save it and ask the browser to warn.
+window.addEventListener('beforeunload', (e) => {
+  if (!$('#m').classList.contains('open') || !mGuard) return;
+  const f = $('#mBody');
+  if (f.dataset.form === 'edit' ? JSON.stringify(formVals(f)) === f.dataset.start : f.dataset.form !== 'new' || !hasContent(formVals(f))) return;
+  if (f.dataset.form === 'new') saveDraft(f, true);
+  e.preventDefault(); e.returnValue = '';
+});
+// Phones: switching to another app may be the last chance to save.
+document.addEventListener('visibilitychange', () => { if (document.hidden && $('#m').classList.contains('open') && $('#mBody').dataset.form === 'new') saveDraft($('#mBody'), true); });
 function editDetails() {
   const f = openModal(jobForm(cur));
   wireCustomerFind(f);
+  f.dataset.form = 'edit'; f.dataset.start = JSON.stringify(formVals(f));
+  mGuard = () => {
+    if (JSON.stringify(formVals(f)) === f.dataset.start) return false;
+    leaveAsk(f, { msg: 'You changed this job but didn\'t save it.', buttons: [
+      { label: 'Keep editing', cls: 'primary' },
+      { label: '💾 Save changes', fn: async () => { $('#saveJob').click(); } },
+      { label: 'Discard changes', cls: 'danger', fn: async () => { closeModal(); } }] });
+    return true;
+  };
   $('#saveJob').onclick = () => run(async () => {
     if (!f.reportValidity()) return;
     await api(`/api/jobs/${cur.id}`, readJobForm(f), 'PUT');
@@ -2513,6 +2600,7 @@ function tick() { $('#clock').textContent = new Date().toLocaleString([], { week
   $('#calLink').hidden = !calOn();
   $('#eqLink').hidden = !(me.business && me.business.equipment_enabled);
   $('#voiceBtn').hidden = !voiceOn();
+  loadDraft();
   $('#voiceBtn').onclick = () => run(voiceDialog);
   $('#setupBtn').hidden = !isMgr || !canF('workflow'); $('#manageLink').hidden = !isMgr;
   tick(); setInterval(tick, 30000);
