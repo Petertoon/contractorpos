@@ -77,6 +77,16 @@
   .vmtag .vok { background: #fff; color: #4c1d95; } .vmtag .vno { background: rgba(255,255,255,.18); color: #fff; }
   .jc.calledin { border-left-color: #7c3aed; } .citag { background: #ede9fe; color: #4c1d95; border-radius: 6px; padding: 3px 7px; font-size: 12.5px; font-weight: 700; margin-bottom: 5px; }
   .col.inbox .colhead { background: #7c3aed; }
+  .talkbtn { background: #6d28d9; color: #fff; font-weight: 800; border: 0; border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+  #talkPanel { position: fixed; right: 16px; bottom: 16px; width: 380px; max-width: calc(100vw - 32px); z-index: 60; background: #fff; color: #1d1b22; border-radius: 14px;
+    box-shadow: 0 10px 40px rgba(0,0,0,.35); padding: 12px 14px; border-top: 5px solid #6d28d9; font-size: 14.5px; }
+  html[data-theme=dark] #talkPanel { background: #1f2229; color: #e8e8ea; }
+  #talkPanel .tph { display: flex; justify-content: space-between; align-items: center; } #talkPanel .x { background: none; border: 0; font-size: 18px; cursor: pointer; color: inherit; }
+  #talkPanel .tpheard { margin-top: 8px; font-size: 15px; } #talkPanel .tpheard small { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; opacity: .6; }
+  #talkPanel .tpreply { margin-top: 8px; background: #ede9fe; color: #3b0764; border-radius: 9px; padding: 9px 11px; font-weight: 600; } #talkPanel .tpreply.bad { background: #fee2e2; color: #7f1d1d; }
+  #talkPanel .tprow { display: flex; gap: 6px; margin-top: 8px; } #talkPanel .tprow input { flex: 1; } #talkPanel .tprow button { padding: 7px 10px; font-size: 13.5px; }
+  #talkPanel .tphelp { margin-top: 8px; font-size: 12px; opacity: .7; }
+  .jc.talkflash { animation: tflash 1.6s ease-out 2; } @keyframes tflash { 0% { box-shadow: 0 0 0 4px #facc15, 0 0 24px rgba(250,204,21,.8); } 100% { box-shadow: 0 0 0 0 transparent; } }
   #newJob.hasdraft { background: #d97706; box-shadow: 0 0 0 3px rgba(217,119,6,.3); }
   .draftnote { background: #fef3c7; color: #713f12; border-radius: 8px; padding: 8px 10px; font-size: 14px; margin: 4px 0 6px; }
   .linkbtn { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; font-weight: 700; }
@@ -493,7 +503,8 @@
   <a href="/schedule" id="calLink" class="callink" hidden>📅 Crew Calendar</a>
   <a href="/equipment" id="eqLink" class="callink" hidden>🚜 Equipment</a>
   <a href="/snap" id="snapLink" class="callink" title="Snap a receipt with your phone">🧾 Receipt</a>
-  <button class="dk" id="voiceBtn" hidden title="Voice orders: call in and move jobs by voice">🎤 Voice</button>
+  <button class="talkbtn" id="talkBtn" hidden title="Talk to the board: new job, move, read me, add a note… (or press the space bar)">🎤 Talk</button>
+  <button class="dk" id="voiceBtn" hidden title="Voice links for phones and Siri">🎤 Voice links</button>
   <input id="search" placeholder="Search job #, name, customer…" autocomplete="off">
   <select id="viewSel" aria-label="Which jobs">
     <option value="">All jobs</option><option value="high">High priority</option><option value="owed">Balance owed</option>
@@ -665,7 +676,7 @@ function card(j, c, i) {
   if (j.file_count) extra.push(`<span class="clip">📎 ${j.file_count} file${j.file_count === 1 ? '' : 's'}</span>`);
   if (i > 0 && !last) extra.push(`<span class="muted">In ${esc(c.name)} since ${shortDate(j.column_entered_at)}</span>`);
   const vm = j.voice_move;
-  return `<div class="jc ${j.called_in ? 'calledin' : ''} ${vm ? 'voicemv' : ''}" draggable="${j.called_in ? 'false' : 'true'}" data-job="${j.id}">
+  return `<div class="jc ${j.called_in ? 'calledin' : ''} ${vm ? 'voicemv' : ''} ${talkFlash.id === j.id && Date.now() < talkFlash.until ? 'talkflash' : ''}" draggable="${j.called_in ? 'false' : 'true'}" data-job="${j.id}">
     ${vm ? `<div class="vmtag" title="“${esc(vm.said)}”">🎤 Moved by voice from ${esc(vm.from_name)}<small>by ${esc(vm.by)} · “${esc(vm.said)}”</small>
       <span class="vmb"><button class="vok" data-vok="${j.id}" title="Confirm the move">✔ Confirm</button><button class="vno" data-vno="${j.id}" title="Send it back to ${esc(vm.from_name)}">↩ Send back</button></span></div>` : ''}
     ${j.called_in ? `<div class="citag">🎤 Called in${j.called_in_by ? ' by ' + esc(j.called_in_by) : ''}${j.new_customer ? ' · <b>new customer</b>' : ''}</div>` : ''}
@@ -1034,6 +1045,90 @@ function voiceBanner(j) {
     <span style="display:flex;gap:6px"><button class="primary" id="vConfirm">✔ Confirm move</button><button class="dk" id="vUndo">↩ Send back to ${esc(vm.from_name)}</button></span></div>`;
   return '';
 }
+// ---------- 🎤 Talk on the board: same voice commands as the phone page, while you watch the board ----------
+const TTS = window.speechSynthesis || null, SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let talk = { rec: null, on: false, busy: false, awake: false, last: '', utter: null, ctx: null, read: true };
+try { talk.read = localStorage.getItem('board_readback') !== 'off'; } catch (e) { /* private mode */ }
+function talkWake() { if (!TTS || talk.awake) return; try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; talk.utter = u; TTS.speak(u); talk.awake = true; } catch (e) { /* ignore */ } }
+function talkSay(t, force) {
+  if (!t) return; talk.last = t;
+  if (!TTS || (!talk.read && !force)) return;
+  try {
+    TTS.cancel(); const u = new SpeechSynthesisUtterance(t); const vs = TTS.getVoices();
+    const v = vs.find((x) => x.lang === 'en-US' && x.localService) || vs.find((x) => x.lang === 'en-US') || vs.find((x) => /^en/i.test(x.lang)); if (v) u.voice = v;
+    u.lang = (v && v.lang) || 'en-US'; talk.utter = u; setTimeout(() => { try { TTS.speak(u); } catch (e) { /* ignore */ } }, 60);
+  } catch (e) { /* no voice */ }
+}
+function talkBeep(f, ms) {
+  try { talk.ctx = talk.ctx || new (window.AudioContext || window.webkitAudioContext)(); if (talk.ctx.state === 'suspended') talk.ctx.resume();
+    const o = talk.ctx.createOscillator(), g = talk.ctx.createGain(); o.frequency.value = f; o.connect(g); g.connect(talk.ctx.destination);
+    const t = talk.ctx.currentTime; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.2, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + ms / 1000); o.start(t); o.stop(t + ms / 1000 + 0.02);
+  } catch (e) { /* no sound */ }
+}
+function talkPanel(state) {
+  let el = $('#talkPanel');
+  if (!el) { el = document.createElement('div'); el.id = 'talkPanel'; document.body.appendChild(el); }
+  el.hidden = false;
+  el.innerHTML = `<div class="tph"><b>🎤 ${state.listening ? 'Listening… talk now' : state.busy ? 'Working on it…' : 'Talk to the board'}</b><button type="button" class="x" id="tpX" title="Close">✕</button></div>
+    ${state.heard ? `<div class="tpheard"><small>I heard</small>${esc(state.heard)}</div>` : ''}
+    ${state.reply ? `<div class="tpreply ${state.bad ? 'bad' : ''}">${esc(state.reply)}</div>` : ''}
+    <form id="tpForm" class="tprow"><input id="tpText" placeholder="${SR ? 'Or type a command…' : 'Type a command (this browser can’t listen)'}" autocomplete="off"><button class="primary">Send</button></form>
+    <div class="tprow">${SR ? `<button type="button" class="${state.listening ? 'danger' : 'primary'}" id="tpMic">${state.listening ? '⏹ Done' : '🎤 Talk again'}</button>` : ''}${talk.last ? '<button type="button" class="dk" id="tpAgain">🔁 Say it again</button>' : ''}
+      <button type="button" class="dk" id="tpRead">${talk.read ? '🔊 Read back on' : '🔇 Read back off'}</button></div>
+    <div class="tphelp">“New job for Tom Miller, rebuild the back deck, about 4800” · “Move 1024 to framing” · “Open 1024” · “Add a note to that job…” · “Where’s 1024?”</div>`;
+  el.onclick = (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    talkWake();
+    if (b.id === 'tpX') { if (talk.rec && talk.on) { talk.on = false; talk.rec.abort(); } el.hidden = true; return; }
+    if (b.id === 'tpMic') { if (talk.on) talk.rec.stop(); else talkListen(); return; }
+    if (b.id === 'tpAgain') { talkSay(talk.last, true); return; }
+    if (b.id === 'tpRead') { talk.read = !talk.read; try { localStorage.setItem('board_readback', talk.read ? 'on' : 'off'); } catch (er) { /* ignore */ } if (TTS) TTS.cancel(); talkPanel({ ...talkState }); }
+  };
+  $('#tpForm').onsubmit = (e) => { e.preventDefault(); talkWake(); talkSend($('#tpText').value); };
+  talkState = state;
+}
+let talkState = {};
+let talkFlash = { id: null, until: 0 }; // the card voice just touched flashes for a few seconds, even if the board redraws
+function talkListen() {
+  if (!SR) { talkPanel({ reply: 'This browser can’t listen. Use Chrome or Edge, or type the command.', bad: true }); return; }
+  if (talk.on || talk.busy) return;
+  const rec = new SR(); talk.rec = rec; rec.lang = 'en-US'; rec.interimResults = true; rec.continuous = false;
+  let heard = '';
+  rec.onresult = (e) => { let t = ''; for (const r of e.results) t += r[0].transcript; heard = t; const h = $('#talkPanel .tpheard'); if (h) h.innerHTML = `<small>I heard</small>${esc(t)}`; else talkPanel({ listening: true, heard: t }); };
+  rec.onerror = (e) => { talk.on = false; if (e.error === 'aborted') return; talkBeep(330, 220); const m = e.error === 'not-allowed' ? 'The microphone is blocked. Click the 🔒 next to the web address and allow the microphone.' : e.error === 'no-speech' ? 'I didn’t hear anything. Try again.' : 'Couldn’t listen: ' + e.error; talkPanel({ reply: m, bad: true }); talkSay(m); };
+  rec.onend = () => { const was = talk.on; talk.on = false; if (was && heard) talkSend(heard); else if (was) talkPanel({ ...talkState, listening: false }); };
+  try { TTS && TTS.cancel(); } catch (e) { /* ignore */ }
+  talk.on = true; talkPanel({ listening: true }); talkBeep(880, 140);
+  setTimeout(() => { try { rec.start(); } catch (e) { talk.on = false; talkPanel({ reply: 'Couldn’t start the microphone.', bad: true }); } }, 160);
+}
+async function talkSend(text) {
+  text = String(text || '').trim(); if (!text || talk.busy) return;
+  talk.busy = true; talkPanel({ busy: true, heard: text });
+  try {
+    const r = await api('/api/voice/command', { text });
+    const bad = r.action === 'unknown' || r.action === 'ask';
+    talkPanel({ heard: text, reply: r.say, bad: bad || r.action === 'refused' });
+    if (bad) talkBeep(330, 220);
+    talkSay(bad ? `I heard: ${text}. ${r.say}` : r.say);
+    await loadBoard();
+    if (r.job_id) {
+      if (r.action === 'read' && /^\s*(open|pull up|go to|look up)\b/i.test(text)) openTicket(r.job_id);
+      else if (openId === r.job_id) refreshTicket().catch(() => {});
+      talkFlash = { id: r.job_id, until: Date.now() + 3500 };
+      const c = $(`.jc[data-job="${r.job_id}"]`);
+      if (c) { c.classList.remove('talkflash'); void c.offsetWidth; c.classList.add('talkflash'); c.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' }); }
+    }
+  } catch (e) { talkPanel({ heard: text, reply: e.message, bad: true }); talkBeep(330, 220); talkSay(e.message); }
+  talk.busy = false;
+}
+$('#talkBtn').onclick = () => { talkWake(); talkListen(); };
+// Space bar = talk, when you're not typing in a box and no window is open.
+document.addEventListener('keydown', (e) => {
+  if (e.code !== 'Space' || e.repeat || !voiceOn() || $('#talkBtn').hidden) return;
+  const t = e.target; if (t && (t.closest('input, textarea, select, button, [contenteditable]') )) return;
+  if ($('#m').classList.contains('open') || (typeof bb !== 'undefined' && bb)) return;
+  e.preventDefault(); talkWake(); if (talk.on) talk.rec.stop(); else talkListen();
+});
 // 🎤 Voice links (owners/managers): one per person who calls in or moves jobs by voice.
 async function voiceDialog() {
   const links = await api('/api/voice/links');
@@ -1088,6 +1183,7 @@ function renderTicket() {
     ${i > 0 && isMgr && !j.called_in ? '<button class="dk" id="tPrev">‹ Move back</button>' : ''}
     ${i < j.columns_count - 1 && !j.called_in ? `<button class="dk" id="tNext">Move to next ›</button>` : ''}
     ${isMgr && j.columns_count > 2 && !j.called_in ? '<button class="dk" id="tJump" title="Put this job in any phase">⏩ Move to…</button>' : ''}
+    ${voiceOn() ? '<button class="talkbtn" id="tTalk" title="Talk to the board (or press the space bar)">🎤 Talk</button>' : ''}
     ${voiceBanner(j)}
     ${gcOn() && !locked ? '<button class="dk gcbtn" id="tGC">🏗 Bid Builder</button>' : ''}
     <button class="dk" id="tCrews">👷 Crews (${j.crews.length})</button>
@@ -1099,6 +1195,7 @@ function renderTicket() {
     if (b) return run(async () => { const r = await api(`/api/jobs/${j.id}/button`, { index: Number(b.dataset.tbtn) }); if (r.moved) toast('Moved to the next column'); await refreshTicket(); });
     if (e.target.closest('#tGC')) return openBidBuilder(j.id);
     if (e.target.id === 'tCrews') { crewOpen = !crewOpen; renderTicket(); if (crewOpen) $('#crewBox').scrollIntoView({ block: 'nearest' }); return; }
+    if (e.target.id === 'tTalk') { talkWake(); return talkListen(); }
     if (e.target.id === 'vAccept') return run(async () => { await api(`/api/jobs/${j.id}/voice-accept`, {}); toast('On the board'); await refreshTicket(); loadBoard(); });
     if (e.target.id === 'vConfirm' || e.target.id === 'vUndo') return run(async () => { await api(`/api/jobs/${j.id}/voice-${e.target.id === 'vConfirm' ? 'confirm' : 'undo'}`, {}); toast(e.target.id === 'vConfirm' ? 'Voice move confirmed' : 'Sent back'); await refreshTicket(); loadBoard(); });
     if (e.target.id === 'tNext') return run(async () => { await api(`/api/jobs/${j.id}/move`, { direction: 1 }); toast('Moved'); await refreshTicket(); });
@@ -2599,7 +2696,8 @@ function tick() { $('#clock').textContent = new Date().toLocaleString([], { week
   $('#gcBoardBtn').hidden = !gcOn();
   $('#calLink').hidden = !calOn();
   $('#eqLink').hidden = !(me.business && me.business.equipment_enabled);
-  $('#voiceBtn').hidden = !voiceOn();
+  $('#voiceBtn').hidden = !voiceOn() || !isMgr;
+  $('#talkBtn').hidden = !voiceOn();
   loadDraft();
   $('#voiceBtn').onclick = () => run(voiceDialog);
   $('#setupBtn').hidden = !isMgr || !canF('workflow'); $('#manageLink').hidden = !isMgr;
