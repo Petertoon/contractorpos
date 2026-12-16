@@ -1,8 +1,8 @@
-[Uploading HANDOVER (12).md…]()
+[HANDOVER (13).md](https://github.com/user-attachments/files/36411870/HANDOVER.13.md)
 [HANDOVER (100).md](https://github.com/user-attachments/files/35694185/HANDOVER.100.md)
 # ContractorPOS — Build Handover
 
-Last updated: 2026-12-14 · Current version: **ContractorPOS v1.30**
+Last updated: 2026-12-15 · Current version: **ContractorPOS v1.31**
 
 **ContractorPOS is a separate product from MultiPOS** (the store POS): its own GitHub repo, Render web service and database.
 Changes to one never affect the other. It started as a copy of MultiPOS v1.10, so sections 1–9 describe that shared foundation
@@ -475,3 +475,11 @@ Same rules, numbers and wording as MultiPOS v1.15 (SECURITY-HANDOVER.md). Code i
 - **Where's 1024?** answers the phase.
 - Understanding: with the ✨ Claude add-on on, Claude (CLAUDE_VOICE_MODEL, default claude-haiku-5-5; logged in `claude_requests` kind `voice`) reads any wording against the customer list, open jobs and phases; otherwise (or if Claude can't be reached) simple patterns: "new job/order for <customer>, <what>, about <price>", "move <job # or name> to <phase>/next", "where's <job>". Replies are spoken back (phone page uses the browser's voice; Siri speaks the `?format=text` answer).
 - Tests: `tests/cv_voice.py` (31 checks, simulated microphone), `tests/cv_claude.py` (5, Claude stand-in), `tests/cv_smoke.py`.
+
+## 41. Never lose a half-typed job (ContractorPOS v1.31)
+- **+ New job auto-saves as you type** (0.7 s after the last change) to `job_drafts` (one per person per business, so it follows you to another computer or phone). Routes: `GET/PUT/DELETE /api/job-draft`. An empty form (0.00 quoted, nothing typed) saves nothing.
+- With a draft saved, the button turns orange and reads **📝 Finish job**; it opens the form filled in with "Picking up your unfinished job, saved today 12:10 PM · Start over". Creating the job deletes the draft.
+- **Leaving the form** by clicking outside, Esc or Cancel with something typed asks at the bottom of the form: **Keep working / 💾 Save for later / 🗑 Discard** (`mGuard` + `tryCloseModal()` in jobs.html; saving a form still calls `closeModal()` directly). An empty form just closes.
+- **Closing the tab / leaving the page** with a half-done form: saved right away (fetch keepalive) and the browser shows its "Leave site?" warning. On phones, switching apps saves it too.
+- **Edit details** asks **Keep editing / 💾 Save changes / Discard changes** if anything changed (closes right away if not).
+- Tests: `tests/cv_draft.py` (23 checks).
