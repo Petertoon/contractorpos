@@ -10,6 +10,11 @@
 //                  but never back and never into the closing column), and stays highlighted (jobs.voice_move) until
 //                  someone confirms it — on the board, or on the caller's own voice page — or sends it back.
 //   Where        — "Where's 1024?" says which phase it's in.
+//   Read         — "Read me 1024" reads the ticket out loud (name, customer, phase, price, description, latest notes).
+//   Note         — "Add a note to 1024: he wants cedar" puts a 📝 note in the ticket's history.
+//   Fix details  — "Price on 1024 is 5200", "phone for 1024 is …", "address for 1024 is …", "customer for 1024 is …":
+//                  only while the job is still in 📥 Called in (not checked yet); after that it becomes a note for the office.
+//   "That job", "it", "the last one" = the last job this voice link talked about (voice_links.last_job_id).
 //   Understanding: with the ✨ Claude add-on on, Claude reads what was said (any wording); otherwise simple patterns.
 
 const crypto = require('crypto');
@@ -161,6 +166,16 @@ module.exports = function setupVoice(app, deps) {
     const low = s.toLowerCase();
     let m;
     if ((m = /^(?:hey\s+\w+[,\s]+)?(?:where(?:'s| is)|status (?:of|on)|what phase is|how(?:'s| is))\s+(.+?)[?.!]*$/i.exec(s))) return { intent: 'where', job_ref: m[1] };
+    if ((m = /^(?:please\s+)?(?:read(?: me| back| out)?|tell me about|what(?:'s| is) on|open|pull up|look up|go to|details (?:of|for|on))\s+(?:the\s+)?(?:ticket\s+(?:for|on)\s+)?(.+?)[?.!]*$/i.exec(s))) return { intent: 'read', job_ref: m[1] };
+    // "add a note to 1024 he wants cedar", "note on that job: gate code 4410", "add to the Miller deck, he wants cedar"
+    const REF = '(?:job\\s+)?(?:#?\\d[\\d\\s-]*\\d|#?\\d+|that(?:\\s+(?:job|one|ticket))?|this(?:\\s+(?:job|one|ticket))?|it|the last (?:job|one|ticket))';
+    if ((m = new RegExp(`^(?:please\\s+)?(?:add\\s+(?:a\\s+)?note|note|put a note|add)\\s+(?:to|on|for|in)\\s+(${REF})\\s*[:,.-]?\\s*(?:that\\s+|saying\\s+)?(.+)$`, 'i').exec(s))) return { intent: 'note', job_ref: m[1], note: m[2] };
+    if ((m = /^(?:please\s+)?(?:add\s+(?:a\s+)?note|note|put a note|add)\s+(?:to|on|for|in)\s+(.+?)\s*[:,;]\s*(.+)$/i.exec(s))) return { intent: 'note', job_ref: m[1], note: m[2] };
+    // "price on 1024 is 5200", "change the phone for that job to 555 0101", "set address for 1024 to 291 County Road 304"
+    if ((m = /^(?:please\s+)?(?:change|set|make|update|fix)?\s*(?:the\s+)?(price|quote|quoted price|bid|phone(?: number)?|number|address|job site(?: address)?|location|customer(?: name)?)\s+(?:on|for|of|in)\s+(.+?)\s+(?:to|is|should be|as|=)\s+(.+?)[.!]*$/i.exec(s))) {
+      const f = m[1].toLowerCase();
+      return { intent: 'update', job_ref: m[2], field: /price|quote|bid/.test(f) ? 'price' : /phone|number/.test(f) ? 'phone' : /customer/.test(f) ? 'customer' : 'address', value: m[3] };
+    }
     if ((m = /^(?:please\s+)?(?:move|put|send|bump|push|slide)\s+(.+?)\s+(?:to|into|over to|on to|onto|up to)\s+(.+?)[.!]*$/i.exec(s))) return { intent: 'move', job_ref: m[1], phase_ref: m[2] };
     if ((m = /^(?:please\s+)?(?:move|bump|push|slide)\s+(.+?)\s+(?:ahead|forward|along|next|on)[.!]*$/i.exec(s))) return { intent: 'move', job_ref: m[1], phase_ref: 'next' };
     if (/\b(new|add|create|start|enter|put in|write up)\b.*\b(job|order|ticket)\b/.test(low) || /^(job|order) for\b/.test(low)) {
@@ -190,7 +205,11 @@ Possible intents:
 - "new_job": they are calling in a new job/order. Fields: customer_id (from the customer list, or null), customer_name (as said, if not in the list), job_name (short title, max 6 words, e.g. "Back deck rebuild"), description (what the job is, plus dates/notes they said, in plain words), quoted_dollars (number or null; only if they said a price).
 - "move": move an existing job. Fields: job_id (from the open jobs list), to_phase (exact phase name from the list, or "next").
 - "where": they ask where a job is. Fields: job_id.
+- "read": they want the ticket read to them. Fields: job_id.
+- "note": add a note to a job. Fields: job_id, note (the note in their words, tidied).
+- "update": change one detail of a job. Fields: job_id, field ("price", "phone", "address" or "customer"), value (dollars as a number for price; otherwise the text).
 - "unknown": anything else.
+"That job", "it", "the last one" mean the last job they talked about: ${ctx.lastJob ? `id ${ctx.lastJob.id}, #${ctx.lastJob.job_number} ${ctx.lastJob.name}` : 'none yet'}.
 If a customer or job can't be told apart, set it to null and put the choices in "unsure" (a short sentence).
 Customers (id | name | company):
 ${ctx.customers.slice(0, 400).map((c) => `${c.id} | ${c.name} | ${c.company || ''}`).join('\n')}
@@ -217,9 +236,11 @@ They said: "${said.replace(/"/g, "'")}"`;
       const c = ctx.customers.find((x) => x.id === Number(j.customer_id));
       Object.assign(out, { customer_id: c ? c.id : null, customer_name: c ? c.name : (j.customer_name || null), job_name: String(j.job_name || 'Called-in job').slice(0, 80),
         description: String(j.description || '').slice(0, 2000), quoted_cents: Number(j.quoted_dollars) > 0 ? Math.round(Number(j.quoted_dollars) * 100) : 0 });
-    } else if (j.intent === 'move' || j.intent === 'where') {
+    } else if (['move', 'where', 'read', 'note', 'update'].includes(j.intent)) {
       out.job = ctx.jobs.find((x) => x.id === Number(j.job_id)) || null;
       if (j.intent === 'move') out.phase_ref = j.to_phase || '';
+      if (j.intent === 'note') out.note = String(j.note || '').slice(0, 1000);
+      if (j.intent === 'update') { out.field = ['price', 'phone', 'address', 'customer'].includes(j.field) ? j.field : null; out.value = j.value == null ? '' : String(j.value).slice(0, 300); }
     }
     return out;
   }
@@ -244,13 +265,26 @@ They said: "${said.replace(/"/g, "'")}"`;
   }
   async function handle(l, said) {
     const ctx = await context(l.business_id);
+    ctx.lastJob = l.last_job_id ? ctx.jobs.find((j) => j.id === l.last_job_id) || null : null;
     const who = { id: null, name: `${l.name} 🎤` };
     let p, byClaude = false;
     if (l.ai_enabled && process.env.ANTHROPIC_API_KEY) {
       try { p = await claudeParse(said, ctx, l.business_id); byClaude = true; } catch (e) { p = null; }
     }
+    if (p && p.intent === 'unknown') { const r = rulesParse(said, ctx); if (r.intent !== 'unknown') { p = r; byClaude = false; } } // Claude unsure: try the simple patterns too
     if (!p) p = rulesParse(said, ctx);
     const done = (say, action, jobId) => ({ say, action, job_id: jobId || null, by_claude: byClaude });
+    const PRONOUN = /^(?:job\s+)?(?:that|this|it|the last)(?:\s+(?:job|one|ticket))?$/i;
+    // Which job they mean: Claude's pick, "that job" = the last one, or the number/name said.
+    const findJob = (ref) => {
+      if (p.job !== undefined) return { job: p.job };
+      const r = String(ref || '').trim();
+      if (PRONOUN.test(r) || r === '') return ctx.lastJob ? { job: ctx.lastJob } : { job: null, noLast: true };
+      return matchJob(r, ctx.jobs);
+    };
+    const notFound = (m) => m.noLast ? 'Which job? I don\'t know which one you mean yet. Say the job number.'
+      : m.ambiguous ? `Which job? I heard ${m.ambiguous.map((j) => `${j.job_number}, ${j.name}`).join(', or ')}. Say the job number.`
+      : `I couldn't tell which job you meant${p.unsure ? ': ' + p.unsure : ''}. Try saying the job number.`;
 
     if (p.intent === 'new_job') {
       const out = await withTx(async (db) => {
@@ -275,10 +309,72 @@ They said: "${said.replace(/"/g, "'")}"`;
       return done(`Got it. Job ${out.n}, ${p.job_name}${sayCust}${p.quoted_cents ? `, about ${sayMoney(p.quoted_cents)}` : ''}. It's in Called in for the office to check.${p.unsure && !amb ? ' ' + p.unsure + '.' : ''}`, 'new_job', out.id);
     }
 
+    if (p.intent === 'read' || p.intent === 'note' || p.intent === 'update') {
+      const m = findJob(p.job_ref); const job = m.job;
+      if (!job) return done(notFound(m), 'ask');
+      const j = (await pool.query(`SELECT j.*, k.name AS phase FROM jobs j LEFT JOIN job_columns k ON k.id=j.column_id WHERE j.id=$1`, [job.id])).rows[0];
+      const phase = j.called_in ? 'Called in, waiting for the office to check it' : j.phase || ctx.cols[0].name;
+      if (p.intent === 'read') {
+        const notes = (await pool.query(`SELECT action, user_name FROM job_history WHERE job_id=$1 AND action LIKE '📝%' ORDER BY id DESC LIMIT 2`, [j.id])).rows;
+        const desc = (j.description || '').replace(/\s+/g, ' ').trim();
+        const parts = [`Job ${j.job_number}, ${j.name}${j.customer_name ? `, for ${j.customer_name}` : ''}.`, `It's in ${phase}.`,
+          j.quoted_cents ? `Quoted ${sayMoney(j.quoted_cents)}.` : 'No price yet.',
+          desc ? `Description: ${desc.length > 300 ? desc.slice(0, 297).replace(/\s+\S*$/, '') + '…' : desc.replace(/[.!?]?$/, '.')}` : '',
+          j.job_address ? `Job site: ${j.job_address}.` : '',
+          notes.length ? `Latest note${notes.length > 1 ? 's' : ''}: ${notes.map((n) => n.action.replace(/^📝\s*(?:Note(?: by [^:]+)?:\s*)?/, '')).join('. Before that: ')}` : ''];
+        return done(parts.filter(Boolean).join(' '), 'read', j.id);
+      }
+      if (p.intent === 'note' || (p.intent === 'update' && !j.called_in)) {
+        let note = String(p.note || '').trim();
+        if (p.intent === 'update') {
+          const label = { price: 'Price', phone: 'Phone', address: 'Job site address', customer: 'Customer' }[p.field] || 'Change';
+          note = `${label} should be ${p.value}`;
+        }
+        if (!note) return done('What should the note say? Try: add a note to job ' + j.job_number + ', then the note.', 'ask', j.id);
+        await log(pool, j.id, who, `📝 Note by ${l.name}: ${note.slice(0, 900)}`);
+        notify(l.business_id, { type: 'job', id: j.id });
+        return done(p.intent === 'update'
+          ? `Job ${j.job_number} is already on the board, so changes are made in the office. I added it as a note: ${note}.`
+          : `Added a note to job ${j.job_number}, ${j.name}: ${note}.`, 'note', j.id);
+      }
+      // update, still in Called in
+      const v = String(p.value || '').trim();
+      if (!v) return done(`What should the ${p.field || 'detail'} be?`, 'ask', j.id);
+      let what, val;
+      if (p.field === 'price') {
+        const mo = findMoney(/^\$?[\d.,]+\s*(k|thousand|grand)?$/i.test(v) ? '$' + v.replace(/^\$/, '') : v) || (/^\d[\d,]*(\.\d+)?$/.test(v.replace(/[$\s]/g, '')) ? { cents: Math.round(Number(v.replace(/[$,\s]/g, '')) * 100) } : null);
+        if (!mo || !(mo.cents > 0)) return done(`I didn't catch the price. Say it like: price on ${j.job_number} is 5200.`, 'ask', j.id);
+        what = 'price'; val = sayMoney(mo.cents);
+        await pool.query('UPDATE jobs SET quoted_cents=$1, updated_at=now() WHERE id=$2', [mo.cents, j.id]);
+        await log(pool, j.id, who, `🎤 Price set to ${usd(mo.cents)} by voice (was ${usd(j.quoted_cents || 0)})`);
+      } else if (p.field === 'phone') {
+        const digits = v.replace(/[^0-9]/g, '');
+        if (digits.length < 7) return done('I didn\'t catch the whole phone number. Say all the digits.', 'ask', j.id);
+        const ph = digits.length === 10 ? `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}` : digits.length === 7 ? `${digits.slice(0, 3)}-${digits.slice(3)}` : digits;
+        await pool.query('UPDATE jobs SET customer_phone=$1, updated_at=now() WHERE id=$2', [ph, j.id]);
+        await log(pool, j.id, who, `🎤 Phone set to ${ph} by voice`); what = 'phone'; val = ph.split('').join(' ');
+      } else if (p.field === 'customer') {
+        const { customer } = matchCustomer(v, ctx.customers);
+        if (customer) {
+          const c = (await pool.query('SELECT id, name, phone, address FROM customers WHERE id=$1', [customer.id])).rows[0];
+          await pool.query(`UPDATE jobs SET customer_id=$1, customer_name=$2, customer_phone=COALESCE(customer_phone, $3), job_address=COALESCE(job_address, $4), new_customer=FALSE, updated_at=now() WHERE id=$5`, [c.id, c.name, c.phone, c.address, j.id]);
+          await log(pool, j.id, who, `🎤 Customer set to ${c.name} by voice`); what = 'customer'; val = c.name;
+        } else {
+          const nm = v.replace(/\b\w/g, (x) => x.toUpperCase()).slice(0, 100);
+          await pool.query('UPDATE jobs SET customer_id=NULL, customer_name=$1, new_customer=TRUE, updated_at=now() WHERE id=$2', [nm, j.id]);
+          await log(pool, j.id, who, `🎤 Customer set to ${nm} by voice (new customer, check details)`); what = 'customer'; val = `${nm}. That's not in your customers, so it's marked as a new customer`;
+        }
+      } else {
+        await pool.query('UPDATE jobs SET job_address=$1, updated_at=now() WHERE id=$2', [v.slice(0, 300), j.id]);
+        await log(pool, j.id, who, `🎤 Job site address set to ${v.slice(0, 300)} by voice`); what = 'job site address'; val = v;
+      }
+      notify(l.business_id, { type: 'job', id: j.id });
+      return done(`Changed the ${what} on job ${j.job_number} to ${val}.`, 'update', j.id);
+    }
+
     if (p.intent === 'move' || p.intent === 'where') {
-      let job = p.job;
-      if (job === undefined) { const m = matchJob(p.job_ref || '', ctx.jobs); job = m.job; if (!job && m.ambiguous) return done(`Which job? I heard ${m.ambiguous.map((j) => `${j.job_number}, ${j.name}`).join(', or ')}. Say the job number.`, 'ask'); }
-      if (!job) return done(`I couldn't tell which job you meant${p.unsure ? ': ' + p.unsure : ''}. Try saying the job number, like move ten twenty four to framing.`, 'ask');
+      const fm = findJob(p.job_ref); const job = fm.job;
+      if (!job) return done(notFound(fm), 'ask');
       if (p.intent === 'where') return done(`Job ${job.job_number}, ${job.name}, is in ${job.phase}.`, 'where', job.id);
       if (job.called_in) return done(`Job ${job.job_number} is still in Called in. The office has to check it and put it on the board before it can move.`, 'refused', job.id);
       const r = await withTx(async (db) => {
@@ -301,7 +397,7 @@ They said: "${said.replace(/"/g, "'")}"`;
       if (r.action === 'move') notify(l.business_id, { type: 'job', id: job.id });
       return done(r.say, r.action, job.id);
     }
-    return done('Sorry, I didn\'t get that. You can say: new job for a customer and what it is, move a job number to a phase, or where is a job number.', 'unknown');
+    return done('Sorry, I didn\'t get that. You can say: new job for a customer and what it is; move a job number to a phase; where is a job; read me a job; or add a note to a job.', 'unknown');
   }
 
   async function voicePage(l) {
@@ -325,6 +421,7 @@ They said: "${said.replace(/"/g, "'")}"`;
       const today = (await pool.query(`SELECT count(*)::int AS n FROM voice_log WHERE business_id=$1 AND created_at > now() - interval '1 day'`, [l.business_id])).rows[0].n;
       if (today >= PER_DAY) fail(429, 'The daily limit for voice commands has been reached.');
       out = await handle(l, said);
+      if (out.job_id) await pool.query('UPDATE voice_links SET last_job_id=$1 WHERE id=$2', [out.job_id, l.id]);
       await pool.query('INSERT INTO voice_log (business_id, link_id, said, action, job_id, reply, by_claude) VALUES ($1,$2,$3,$4,$5,$6,$7)',
         [l.business_id, l.id, said, out.action, out.job_id, out.say, !!out.by_claude]);
     }
