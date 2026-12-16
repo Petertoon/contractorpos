@@ -1,8 +1,8 @@
-[HANDOVER (13).md](https://github.com/user-attachments/files/36411870/HANDOVER.13.md)
+[HANDOVER (15).md](https://github.com/user-attachments/files/36412409/HANDOVER.15.md)
 [HANDOVER (100).md](https://github.com/user-attachments/files/35694185/HANDOVER.100.md)
 # ContractorPOS — Build Handover
 
-Last updated: 2026-12-15 · Current version: **ContractorPOS v1.31**
+Last updated: 2026-12-15 · Current version: **ContractorPOS v1.31.1**
 
 **ContractorPOS is a separate product from MultiPOS** (the store POS): its own GitHub repo, Render web service and database.
 Changes to one never affect the other. It started as a copy of MultiPOS v1.10, so sections 1–9 describe that shared foundation
@@ -483,3 +483,10 @@ Same rules, numbers and wording as MultiPOS v1.15 (SECURITY-HANDOVER.md). Code i
 - **Closing the tab / leaving the page** with a half-done form: saved right away (fetch keepalive) and the browser shows its "Leave site?" warning. On phones, switching apps saves it too.
 - **Edit details** asks **Keep editing / 💾 Save changes / Discard changes** if anything changed (closes right away if not).
 - Tests: `tests/cv_draft.py` (23 checks).
+
+## 42. Voice read-back on phones (ContractorPOS v1.31.1)
+- The voice page (`public/v.html`) always read answers out loud, but phones (iPhone Safari especially, some Android Chrome) block a page from talking unless the talking starts from a tap; the answer arrives after the server call, so it was silently blocked. Now every tap (🎤, Send, confirm/send back) first "wakes" the voice with a silent word, and later answers are allowed. Also: keeps a reference to the utterance (Chrome drops garbage-collected ones), waits 60 ms after `cancel()` before speaking, picks an en-US voice.
+- High beep when it starts listening (the microphone starts after the beep), low beep when something went wrong or wasn't understood. Not understood → reads back "I heard: …" first. Confirm / send back from the phone says the job and phase ("Confirmed. Job 1001 stays in Scheduled.").
+- **🔁 Say it again** and **🔊 Read back: on/off** (remembered per phone) under the answer.
+- Siri Shortcut: unchanged — its *Speak Text* step reads the answer.
+- Tests: `tests/cv_readback.py` (9 checks).
