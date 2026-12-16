@@ -127,6 +127,27 @@ module.exports = function setupJobs(app, deps) {
   }
   const notClosed = (job) => { if (job.is_closed) fail(400, 'This job is closed. Move it back out of the last column to change it.'); };
 
+  // ---------- unfinished new-job form (auto-saved draft, one per person) ----------
+  const DRAFT_KEYS = ['name', 'description', 'customer_name', 'customer_id', 'customer_phone', 'po_number', 'job_address', 'quoted', 'priority', 'crew', 'start_date', 'tax_exempt', 'start_column_id', 'skip_note'];
+  app.get('/api/job-draft', ...J, wrap(async (req, res) => {
+    const r = (await pool.query('SELECT data, updated_at FROM job_drafts WHERE user_id=$1 AND business_id=$2', [req.user.id, req.user.business_id])).rows[0];
+    res.json(r || null);
+  }));
+  app.put('/api/job-draft', ...J, wrap(async (req, res) => {
+    const d = {};
+    for (const k of DRAFT_KEYS) if (req.body[k] != null && req.body[k] !== '') d[k] = typeof req.body[k] === 'boolean' ? req.body[k] : String(req.body[k]).slice(0, 1000);
+    if (d.quoted && !(Number(String(d.quoted).replace(/[$,\s]/g, '')) > 0)) delete d.quoted;
+    const empty = !Object.keys(d).some((k) => !['priority', 'start_column_id', 'tax_exempt'].includes(k)) && !d.tax_exempt && (d.priority || 'normal') === 'normal';
+    if (empty) await pool.query('DELETE FROM job_drafts WHERE user_id=$1 AND business_id=$2', [req.user.id, req.user.business_id]);
+    else await pool.query(`INSERT INTO job_drafts (user_id, business_id, data) VALUES ($1,$2,$3)
+      ON CONFLICT (user_id, business_id) DO UPDATE SET data=EXCLUDED.data, updated_at=now()`, [req.user.id, req.user.business_id, JSON.stringify(d)]);
+    res.json({ saved: !empty });
+  }));
+  app.delete('/api/job-draft', ...J, wrap(async (req, res) => {
+    await pool.query('DELETE FROM job_drafts WHERE user_id=$1 AND business_id=$2', [req.user.id, req.user.business_id]);
+    res.json({ ok: true });
+  }));
+
   // ---------- board ----------
   app.get('/api/jobs/board', ...J, wrap(async (req, res) => {
     const cols = await columns(pool, req.user.business_id);
