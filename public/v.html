@@ -23,6 +23,9 @@
   .heard small { display: block; color: #6b6478; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; margin-bottom: 3px; }
   .reply { background: #ede9fe; color: #3b0764; border-radius: 12px; padding: 12px 14px; margin-top: 8px; font-size: 17px; font-weight: 600; }
   .reply.bad { background: #fee2e2; color: #7f1d1d; }
+  .speakrow { display: flex; gap: 8px; margin-top: 8px; }
+  .speakrow button { flex: 1; padding: 11px; font-size: 15px; font-weight: 700; border-radius: 10px; border: 1px solid #d4cfe0; background: #fff; color: #3b0764; }
+  .speakrow .rbtog.on { background: #ede9fe; border-color: #c4b5fd; }
   .type { display: flex; gap: 6px; margin-top: 10px; }
   .type input { flex: 1; padding: 12px; font-size: 16px; border: 1px solid #d4cfe0; border-radius: 10px; }
   .type button { padding: 12px 16px; font-size: 16px; font-weight: 800; border: 0; border-radius: 10px; background: #4c1d95; color: #fff; }
@@ -53,8 +56,41 @@ async function call(path, body) {
   if (!r.ok) throw Object.assign(new Error(j.error || 'Something went wrong'), { status: r.status });
   return j;
 }
-function speak(t) {
-  try { if (!window.speechSynthesis) return; speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.rate = 1.02; speechSynthesis.speak(u); } catch (e) { /* no voice */ }
+// ---------- talking back ----------
+// Phones (iPhones most of all) only let a page talk if talking was started by a tap. The answer comes back from the
+// server a moment later, so every tap "wakes up" the voice first (a silent word), and later answers are allowed.
+const TTS = window.speechSynthesis || null;
+let readBack = true, ttsAwake = false, lastSpoken = '', keepUtter = null, audioCtx = null;
+try { readBack = localStorage.getItem('v_readback') !== 'off'; } catch (e) { /* private mode */ }
+function pickVoice() {
+  const vs = TTS ? TTS.getVoices() : [];
+  return vs.find((v) => v.lang === 'en-US' && v.localService) || vs.find((v) => v.lang === 'en-US') || vs.find((v) => /^en/i.test(v.lang)) || null;
+}
+function wakeVoice() { // call only from a tap
+  if (!TTS || ttsAwake) return;
+  try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; keepUtter = u; TTS.speak(u); ttsAwake = true; } catch (e) { /* ignore */ }
+}
+function speak(t, force) {
+  if (!t) return; lastSpoken = t;
+  if (!TTS || (!readBack && !force)) return;
+  try {
+    TTS.cancel();
+    const u = new SpeechSynthesisUtterance(t); const v = pickVoice(); if (v) u.voice = v;
+    u.lang = (v && v.lang) || 'en-US'; u.rate = 1; u.volume = 1;
+    keepUtter = u; // Chrome drops an utterance that gets garbage-collected before it finishes
+    setTimeout(() => { try { TTS.speak(u); } catch (e) { /* ignore */ } }, 60); // speaking right after cancel() is sometimes dropped
+  } catch (e) { /* no voice */ }
+}
+// Short beep: high = listening, low = something went wrong. Also only after a tap.
+function beep(freq, ms) {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.frequency.value = freq; o.connect(g); g.connect(audioCtx.destination);
+    const t = audioCtx.currentTime; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + ms / 1000);
+    o.start(t); o.stop(t + ms / 1000 + 0.02);
+  } catch (e) { /* no sound */ }
 }
 function draw() {
   const vm = d.to_confirm.filter((j) => j.voice_move);
@@ -65,6 +101,7 @@ function draw() {
     <div class="hint">${SR ? 'Say: “New job for Tom Miller, rebuild the back deck, about 4800” · “Move 1024 to framing” · “Where’s 1024?”' : 'This browser can’t listen. Use Chrome, or type below (the keyboard’s 🎙 key works too).'}</div>
     ${lastHeard ? `<div class="heard"><small>I heard</small>${esc(lastHeard)}</div>` : ''}
     ${lastReply ? `<div class="reply ${lastReply.bad ? 'bad' : ''}">${esc(lastReply.text)}</div>` : ''}
+    <div class="speakrow">${lastSpoken ? '<button class="again" id="again">🔁 Say it again</button>' : ''}<button class="rbtog ${readBack ? 'on' : ''}" id="rbTog">${TTS ? (readBack ? '🔊 Read back: on' : '🔇 Read back: off') : '🔇 This browser can’t talk'}</button></div>
     <form class="type" id="typeForm"><input id="typed" placeholder="Or type it here" autocomplete="off" enterkeyhint="send"><button>Send</button></form>
     <h2>Moved by you, waiting for your OK (${vm.length})</h2>
     ${vm.map((j) => `<div class="card"><div class="n"><span>#${j.job_number}</span>${esc(j.name)}</div>
@@ -82,8 +119,13 @@ function draw() {
 async function send(text) {
   text = String(text || '').trim(); if (!text || busy) return;
   busy = true; lastHeard = text; lastReply = { text: 'Working on it…' }; draw();
-  try { const r = await call('', { text }); d = r.page; lastReply = { text: r.say, bad: r.action === 'unknown' || r.action === 'refused' || r.action === 'ask' }; speak(r.say); }
-  catch (e) { lastReply = { text: e.message, bad: true }; speak(e.message); }
+  try {
+    const r = await call('', { text }); d = r.page;
+    const bad = r.action === 'unknown' || r.action === 'ask';
+    lastReply = { text: r.say, bad: bad || r.action === 'refused' };
+    if (bad) beep(330, 220);
+    speak(bad ? `I heard: ${text}. ${r.say}` : r.say);
+  } catch (e) { lastReply = { text: e.message, bad: true }; beep(330, 220); speak(`${e.message}`); }
   busy = false; draw();
 }
 function startListening() {
@@ -91,22 +133,31 @@ function startListening() {
   rec = new SR(); rec.lang = 'en-US'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
   let finalText = '';
   rec.onresult = (e) => { let t = ''; for (const r of e.results) t += r[0].transcript; finalText = t; lastHeard = t; const h = document.querySelector('.heard'); if (h) h.innerHTML = `<small>I heard</small>${esc(t)}`; else draw(); };
-  rec.onerror = (e) => { listening = false; lastReply = { text: e.error === 'not-allowed' ? 'The microphone is blocked. Allow it in the browser’s site settings.' : e.error === 'no-speech' ? 'I didn’t hear anything. Tap and try again.' : 'Couldn’t listen: ' + e.error, bad: true }; draw(); };
+  rec.onerror = (e) => { listening = false; lastReply = { text: e.error === 'not-allowed' ? 'The microphone is blocked. Allow it in the browser’s site settings.' : e.error === 'no-speech' ? 'I didn’t hear anything. Tap and try again.' : 'Couldn’t listen: ' + e.error, bad: true }; draw(); beep(330, 220); speak(lastReply.text); };
   rec.onend = () => { const was = listening; listening = false; draw(); if (was && finalText) send(finalText); };
   try { speechSynthesis && speechSynthesis.cancel(); } catch (e) { /* ignore */ }
-  listening = true; lastReply = null; lastHeard = ''; draw(); rec.start();
+  listening = true; lastReply = null; lastHeard = ''; draw(); beep(880, 140);
+  setTimeout(() => { try { rec.start(); } catch (e) { listening = false; draw(); } }, 160); // start after the beep so it isn't heard as words
 }
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('button'); if (!b) return;
+  wakeVoice();
   if (b.id === 'mic') { if (listening) { rec.stop(); } else startListening(); return; }
+  if (b.id === 'again') { speak(lastSpoken, true); return; }
+  if (b.id === 'rbTog') { readBack = !readBack; try { localStorage.setItem('v_readback', readBack ? 'on' : 'off'); } catch (er) { /* ignore */ } if (TTS) TTS.cancel(); if (readBack) speak('Read back is on.', true); draw(); return; }
   if (b.dataset.ok || b.dataset.undo) {
     b.disabled = true;
-    try { d = await call(b.dataset.ok ? '/confirm' : '/undo', { job_id: Number(b.dataset.ok || b.dataset.undo) }); lastReply = { text: b.dataset.ok ? '✔ Confirmed.' : '↩ Sent back.' }; }
-    catch (er) { lastReply = { text: er.message, bad: true }; }
+    const card = d.to_confirm.find((x) => x.id === Number(b.dataset.ok || b.dataset.undo));
+    try {
+      d = await call(b.dataset.ok ? '/confirm' : '/undo', { job_id: Number(b.dataset.ok || b.dataset.undo) });
+      lastReply = { text: b.dataset.ok ? '✔ Confirmed.' : '↩ Sent back.' };
+      speak(card && card.voice_move ? (b.dataset.ok ? `Confirmed. Job ${card.job_number} stays in ${card.voice_move.to_name}.` : `Sent back. Job ${card.job_number} is back in ${card.voice_move.from_name}.`) : lastReply.text);
+    } catch (er) { lastReply = { text: er.message, bad: true }; speak(er.message); }
     draw();
   }
 });
-document.addEventListener('submit', (e) => { if (e.target.id === 'typeForm') { e.preventDefault(); const v = document.getElementById('typed').value; send(v); } });
+document.addEventListener('submit', (e) => { if (e.target.id === 'typeForm') { e.preventDefault(); wakeVoice(); const v = document.getElementById('typed').value; send(v); } });
+if (TTS && TTS.onvoiceschanged !== undefined) TTS.onvoiceschanged = () => {}; // makes Chrome load its voice list early
 async function load() {
   try { d = await call(''); draw(); } catch (e) { document.getElementById('app').innerHTML = `<div class="err">${esc(e.message)}</div>`; }
 }
