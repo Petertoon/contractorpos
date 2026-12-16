@@ -860,6 +860,9 @@ CREATE TABLE IF NOT EXISTS job_drafts (
 );
 -- v1.32: the last job each voice link talked about, so "that job" / "it" works.
 ALTER TABLE voice_links ADD COLUMN IF NOT EXISTS last_job_id INT REFERENCES jobs(id) ON DELETE SET NULL;
+-- v1.33: the board's 🎤 Talk button uses a hidden voice link per logged-in person (user_id), for "that job" and the voice log.
+ALTER TABLE voice_links ADD COLUMN IF NOT EXISTS user_id INT REFERENCES users(id) ON DELETE CASCADE;
+CREATE UNIQUE INDEX IF NOT EXISTS voice_links_user ON voice_links(business_id, user_id) WHERE user_id IS NOT NULL;
 `;
 
 async function init() {
