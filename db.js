@@ -858,6 +858,8 @@ CREATE TABLE IF NOT EXISTS job_drafts (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (user_id, business_id)
 );
+-- v1.32: the last job each voice link talked about, so "that job" / "it" works.
+ALTER TABLE voice_links ADD COLUMN IF NOT EXISTS last_job_id INT REFERENCES jobs(id) ON DELETE SET NULL;
 `;
 
 async function init() {
