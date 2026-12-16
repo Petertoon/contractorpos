@@ -1,8 +1,8 @@
-[HANDOVER (15).md](https://github.com/user-attachments/files/36412409/HANDOVER.15.md)
+[HANDOVER (16).md](https://github.com/user-attachments/files/36412745/HANDOVER.16.md)
 [HANDOVER (100).md](https://github.com/user-attachments/files/35694185/HANDOVER.100.md)
 # ContractorPOS — Build Handover
 
-Last updated: 2026-12-15 · Current version: **ContractorPOS v1.31.1**
+Last updated: 2026-12-15 · Current version: **ContractorPOS v1.32**
 
 **ContractorPOS is a separate product from MultiPOS** (the store POS): its own GitHub repo, Render web service and database.
 Changes to one never affect the other. It started as a copy of MultiPOS v1.10, so sections 1–9 describe that shared foundation
@@ -490,3 +490,11 @@ Same rules, numbers and wording as MultiPOS v1.15 (SECURITY-HANDOVER.md). Code i
 - **🔁 Say it again** and **🔊 Read back: on/off** (remembered per phone) under the answer.
 - Siri Shortcut: unchanged — its *Speak Text* step reads the answer.
 - Tests: `tests/cv_readback.py` (9 checks).
+
+## 43. Back into a ticket by voice (ContractorPOS v1.32)
+- **Read** — "Read me 1024", "Open the Miller deck", "Tell me about that job": reads the ticket out loud: number, name, customer, phase (Called in says "waiting for the office to check it"), price, description (first ~300 characters), job site, the last two 📝 notes.
+- **Note** — "Add a note to 1024, he wants cedar", "Note on that job: gate code 4410", "Add to the barn lean-to: posts are 6x6": a `📝 Note by <name>: …` entry in the ticket's history (no separate notes table; history shows on the ticket).
+- **Fix details** — "Price on 1024 is 5200", "Phone for that job is 806 555 0142", "Address for it is 291 County Road 304", "Customer for 1024 is Tom Miller" (matches the customer list; unknown → new customer flag). **Only while the job is still in 📥 Called in.** After the office has put it on the board, the change is saved as a note ("Price should be 6000") and the reply says so.
+- **"That job" / "it" / "this one" / "the last one"** = the last job this voice link talked about (`voice_links.last_job_id`, set after every command that touched a job). Each person's is their own.
+- With Claude on, the prompt has the new intents (read, note, update) and the last job; if Claude says "unknown", the simple patterns get a second try.
+- Tests: `tests/cv_ticketvoice.py` (12 checks), `tests/cv_claude.py` (7).
