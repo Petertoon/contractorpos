@@ -98,7 +98,7 @@ function draw() {
   document.getElementById('app').innerHTML = `
     <div class="head"><div>${d.logo_url ? `<img src="${esc(d.logo_url)}" alt="">` : ''}<b>${esc(d.business_name)}</b></div><small>🎤 ${esc(d.name)}</small></div>
     <button class="mic ${listening ? 'on' : ''}" id="mic" ${SR ? '' : 'disabled'}><span class="big">${listening ? '⏺' : '🎤'}</span>${listening ? 'Listening… tap when done' : 'Tap and talk'}</button>
-    <div class="hint">${SR ? 'Say: “New job for Tom Miller, rebuild the back deck, about 4800” · “Move 1024 to framing” · “Where’s 1024?”' : 'This browser can’t listen. Use Chrome, or type below (the keyboard’s 🎙 key works too).'}</div>
+    <div class="hint">${SR ? 'Say: “New job for Tom Miller, rebuild the back deck, about 4800” · “Move 1024 to framing” · “Read me 1024” · “Add a note to that job…”' : 'This browser can’t listen. Use Chrome, or type below (the keyboard’s 🎙 key works too).'}</div>
     ${lastHeard ? `<div class="heard"><small>I heard</small>${esc(lastHeard)}</div>` : ''}
     ${lastReply ? `<div class="reply ${lastReply.bad ? 'bad' : ''}">${esc(lastReply.text)}</div>` : ''}
     <div class="speakrow">${lastSpoken ? '<button class="again" id="again">🔁 Say it again</button>' : ''}<button class="rbtog ${readBack ? 'on' : ''}" id="rbTog">${TTS ? (readBack ? '🔊 Read back: on' : '🔇 Read back: off') : '🔇 This browser can’t talk'}</button></div>
@@ -112,6 +112,8 @@ function draw() {
     ${ci.length ? `<h2>Called in by you this week</h2>${ci.map((j) => `<div class="card ci ${j.called_in ? '' : 'ok'}"><div class="n"><span>#${j.job_number}</span>${esc(j.name)}</div>
       <div class="m">${esc(j.customer_name || 'No customer yet')}${j.new_customer ? ' · new customer' : ''} · ${j.called_in ? 'waiting for the office to check' : '✔ on the board'}</div></div>`).join('')}` : ''}
     <h2>Tips</h2><ul class="tips"><li>Say the <b>job number</b> to move a job: “move ten twenty four to framing” or “move 1024 next”.</li>
+      <li><b>Get back into a ticket:</b> “read me 1024”, “add a note to 1024, he wants cedar”. <b>“That job”</b> means the last one you talked about.</li>
+      <li>While a job is still in Called in you can fix it: “price on 1024 is 5200”, “phone for that job is 555 0101”, “address for 1024 is …”.</li>
       <li>Moving back and closing jobs are done on the board, not by voice.</li>
       <li>${d.smart ? '✨ Claude is on: say it any way you like.' : 'Start new jobs with “New job for…”, then the customer, then what it is.'}</li>
       <li>Don’t look at the phone while driving. On iPhone, ask the office to set up “Hey Siri, job board”.</li></ul>`;
