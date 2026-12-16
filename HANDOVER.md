@@ -1,8 +1,8 @@
-[HANDOVER (16).md](https://github.com/user-attachments/files/36412745/HANDOVER.16.md)
+[HANDOVER (17).md](https://github.com/user-attachments/files/36413133/HANDOVER.17.md)
 [HANDOVER (100).md](https://github.com/user-attachments/files/35694185/HANDOVER.100.md)
 # ContractorPOS — Build Handover
 
-Last updated: 2026-12-15 · Current version: **ContractorPOS v1.32**
+Last updated: 2026-12-15 · Current version: **ContractorPOS v1.33**
 
 **ContractorPOS is a separate product from MultiPOS** (the store POS): its own GitHub repo, Render web service and database.
 Changes to one never affect the other. It started as a copy of MultiPOS v1.10, so sections 1–9 describe that shared foundation
@@ -498,3 +498,10 @@ Same rules, numbers and wording as MultiPOS v1.15 (SECURITY-HANDOVER.md). Code i
 - **"That job" / "it" / "this one" / "the last one"** = the last job this voice link talked about (`voice_links.last_job_id`, set after every command that touched a job). Each person's is their own.
 - With Claude on, the prompt has the new intents (read, note, update) and the last job; if Claude says "unknown", the simple patterns get a second try.
 - Tests: `tests/cv_ticketvoice.py` (12 checks), `tests/cv_claude.py` (7).
+
+## 44. 🎤 Talk on the job board (ContractorPOS v1.33)
+- With the Voice add-on on, the board header has **🎤 Talk** (everyone logged in) next to **🎤 Voice links** (managers; was "🎤 Voice"). Open tickets have their own 🎤 Talk. **Space bar** also starts/stops talking when you're not typing in a box and no window is open.
+- Same commands as the phone page (new job, move, where, read/open, note, fix called-in details, "that job"), done as the logged-in person: `POST /api/voice/command {text}` → `runCommand()` shared with the public link. Each person gets a hidden voice link (`voice_links.user_id`) for "that job" and the voice log; it isn't listed under Voice links.
+- A panel in the bottom-right shows what was heard and the answer (also spoken, with the tap-to-wake fix), plus type-a-command, 🎤 Talk again, 🔁 Say it again, 🔊 Read back on/off (remembered per browser, `board_readback`). The board reloads, and the card that was talked about scrolls into view and **flashes yellow** (`talkFlash`, survives redraws for 3.5 s). "Open 1024" / "Pull up 1024" also opens the ticket; a note to the open ticket shows right away.
+- Voice moves from the board are highlighted until confirmed, like from the phone.
+- Tests: `tests/cv_talk.py` (15 checks).
