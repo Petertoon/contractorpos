@@ -849,6 +849,15 @@ ALTER TABLE jobs ADD COLUMN IF NOT EXISTS voice_said TEXT;
 ALTER TABLE jobs ADD COLUMN IF NOT EXISTS new_customer BOOLEAN NOT NULL DEFAULT FALSE;
 -- A move made by voice: the card moves right away but stays highlighted until someone confirms it (or sends it back).
 ALTER TABLE jobs ADD COLUMN IF NOT EXISTS voice_move JSONB;
+
+-- v1.31: an unfinished "+ New job" form, saved as you type (one per person per business), so leaving the screen never loses it.
+CREATE TABLE IF NOT EXISTS job_drafts (
+  user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  business_id INT NOT NULL REFERENCES businesses(id) ON DELETE CASCADE,
+  data JSONB NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, business_id)
+);
 `;
 
 async function init() {
