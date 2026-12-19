@@ -20,11 +20,12 @@
 const crypto = require('crypto');
 const API = (process.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com').replace(/\/$/, '');
 const MODEL = process.env.CLAUDE_VOICE_MODEL || 'claude-haiku-5-5';
+const LANGS = ['en', 'es', 'de', 'pdt'];
 const PER_MINUTE = 12;            // per voice link
 const PER_DAY = Number(process.env.VOICE_DAILY_LIMIT || 300); // per business
 
 module.exports = function setupVoice(app, deps) {
-  const { pool, wrap, fail, text, notify, log, J, feats, loadJob, columns, moveJobTo } = deps;
+  const { pool, wrap, fail, text, notify, log, J, feats, loadJob, columns, moveJobTo, translateApi } = deps;
   const JV = [...J, feats.needs('voice')];
   const isManager = (u) => ['admin', 'owner', 'manager'].includes(u.role);
   const needManager = (u) => { if (!isManager(u)) fail(403, 'Only an owner or manager can do that'); };
@@ -199,6 +200,40 @@ module.exports = function setupVoice(app, deps) {
     }
     return { intent: 'unknown' };
   }
+  // v1.34: without Claude, Spanish / German / Plautdietsch commands are turned into the English patterns above.
+  // Only the command words change; names, job numbers, phases and notes stay as said.
+  const FOREIGN = [
+    // new job
+    [/^(?:nuevo trabajo|trabajo nuevo|nueva orden|orden nueva|nuevo pedido)\s+(?:para|de)\s+/i, 'new job for '],
+    [/^(?:neuer auftrag|neue arbeit|niee oabeit|nieje oabeit|niee arbeit)\s+(?:für|fa|fer)\s+/i, 'new job for '],
+    // read
+    [/^(?:léeme|leeme|lee|leer|abre|abrir|muéstrame|muestrame)\s+(?:el\s+)?(?:trabajo\s+)?/i, 'read me '],
+    [/^(?:lies mir|lies|les mie|les mi|öffne|maak op)\s+(?:den\s+|de\s+)?(?:auftrag\s+|oabeit\s+)?(.+?)(?:\s+(?:vor|väa|vea))?[.!?]*$/i, 'read me $1'],
+    // where
+    [/^(?:dónde está|donde esta|dónde va|donde va|en qué fase está|en que fase esta)\s+(?:el\s+)?(?:trabajo\s+)?/i, 'where is '],
+    [/^(?:wo ist|wo es|woo es|wua es)\s+(?:der\s+|de\s+)?(?:auftrag\s+|oabeit\s+)?/i, 'where is '],
+    // note
+    [/^(?:agrega|agregar|añade|añadir|pon|poner)\s+(?:una\s+)?nota\s+(?:a|al|en|para)\s+(?:el\s+)?(?:trabajo\s+)?/i, 'add a note to '],
+    [/^nota\s+(?:para|a|al|en)\s+(?:el\s+)?(?:trabajo\s+)?/i, 'add a note to '],
+    [/^(?:notiz|notiez)\s+(?:zu|für|to|fa|bie)\s+(?:dem\s+|de\s+)?(?:auftrag\s+|oabeit\s+)?/i, 'add a note to '],
+    // update: "el precio de 1024 es 5200", "Preis für 1024 ist 5200"
+    [/^(?:el\s+|la\s+)?(precio|teléfono|telefono|dirección|direccion|cliente)\s+(?:de|del|para)\s+(?:el\s+)?(?:trabajo\s+)?(.+?)\s+(?:es|son|a)\s+/i, (m, f, j) => `${{ precio: 'price', 'teléfono': 'phone', telefono: 'phone', 'dirección': 'address', direccion: 'address', cliente: 'customer' }[f.toLowerCase()]} for ${j} is `],
+    [/^(?:der\s+|die\s+|de\s+)?(preis|pries|telefon|adresse|adress|kunde)\s+(?:für|von|fa)\s+(?:den\s+)?(?:auftrag\s+)?(.+?)\s+(?:ist|es|auf)\s+/i, (m, f, j) => `${{ preis: 'price', pries: 'price', telefon: 'phone', adresse: 'address', adress: 'address', kunde: 'customer' }[f.toLowerCase()]} for ${j} is `],
+    // move: "mueve 1024 a armado", "mover 1024 al siguiente", "verschiebe 1024 nach Rohbau", "schuw 1024 no framing"
+    [/^(?:mueve|mover|muévelo|pasa|pasar|manda|mandar)\s+(?:el\s+)?(?:trabajo\s+)?(.+?)\s+(?:al?|para|hacia)\s+(?:la\s+|el\s+)?(?:siguiente|próxima|proxima|próximo|proximo)(?:\s+fase)?[.!]*$/i, 'move $1 next'],
+    [/^(?:mueve|mover|muévelo|pasa|pasar|manda|mandar)\s+(?:el\s+)?(?:trabajo\s+)?(.+?)\s+(?:a|al|para|hacia)\s+(?:la\s+fase\s+|la\s+|el\s+)?/i, 'move $1 to '],
+    [/^(?:verschiebe|verschieb|schieb|schiebe|schuw|schuuw|schoff)\s+(?:den\s+)?(?:auftrag\s+|oabeit\s+)?(.+?)\s+(?:weiter|wieda|wiede)[.!]*$/i, 'move $1 next'],
+    [/^(?:verschiebe|verschieb|schieb|schiebe|schuw|schuuw|schoff)\s+(?:den\s+)?(?:auftrag\s+|oabeit\s+)?(.+?)\s+(?:nach|zu|in|auf|no|nohm|opp)\s+/i, 'move $1 to '],
+  ];
+  const THAT = [[/\b(?:ese trabajo|este trabajo|el último|el ultimo|ese|eso)\b/gi, 'that job'], [/\b(?:diesen auftrag|dieser auftrag|dise oabeit|dee oabeit|den letzten)\b/gi, 'that job'],
+    [/\b(?:siguiente|próxima fase|proxima fase)\b/gi, 'next'], [/\b(?:unos|como|alrededor de|cerca de|ungefähr|etwa|ohngefea)\s+(?=\$?\d)/gi, 'about ']];
+  function toEnglishCommand(said, lang) {
+    if (!lang || lang === 'en') return said;
+    let s = said.trim();
+    for (const [re, to] of FOREIGN) if (re.test(s)) { s = s.replace(re, to); break; }
+    for (const [re, to] of THAT) s = s.replace(re, to);
+    return s;
+  }
   async function claudeParse(said, ctx, businessId) {
     const prompt = `You turn a contractor's spoken command into JSON for their job board. Answer with ONLY a JSON object, no other text.
 Possible intents:
@@ -209,6 +244,7 @@ Possible intents:
 - "note": add a note to a job. Fields: job_id, note (the note in their words, tidied).
 - "update": change one detail of a job. Fields: job_id, field ("price", "phone", "address" or "customer"), value (dollars as a number for price; otherwise the text).
 - "unknown": anything else.
+They may speak English, Spanish, German or Plautdietsch (Mennonite Low German). Whatever they speak, write job_name and description in English, and write a note in English followed by their own words in parentheses if they did not speak English. Keep names, numbers and addresses as said; to_phase must still be a phase name from the list.
 "That job", "it", "the last one" mean the last job they talked about: ${ctx.lastJob ? `id ${ctx.lastJob.id}, #${ctx.lastJob.job_number} ${ctx.lastJob.name}` : 'none yet'}.
 If a customer or job can't be told apart, set it to null and put the choices in "unsure" (a short sentence).
 Customers (id | name | company):
@@ -263,7 +299,7 @@ They said: "${said.replace(/"/g, "'")}"`;
     for (const j of jobs) { const c = cols.find((x) => x.id === j.column_id); j.phase = j.called_in ? 'Called in' : c ? c.name : cols[0].name; }
     return { cols, customers, jobs };
   }
-  async function handle(l, said) {
+  async function handleEnglish(l, said) {
     const ctx = await context(l.business_id);
     ctx.lastJob = l.last_job_id ? ctx.jobs.find((j) => j.id === l.last_job_id) || null : null;
     const who = { id: null, name: `${l.name} 🎤` };
@@ -271,8 +307,9 @@ They said: "${said.replace(/"/g, "'")}"`;
     if (l.ai_enabled && process.env.ANTHROPIC_API_KEY) {
       try { p = await claudeParse(said, ctx, l.business_id); byClaude = true; } catch (e) { p = null; }
     }
-    if (p && p.intent === 'unknown') { const r = rulesParse(said, ctx); if (r.intent !== 'unknown') { p = r; byClaude = false; } } // Claude unsure: try the simple patterns too
-    if (!p) p = rulesParse(said, ctx);
+    const plain = toEnglishCommand(said, l.lang);
+    if (p && p.intent === 'unknown') { const r = rulesParse(plain, ctx); if (r.intent !== 'unknown') { p = r; byClaude = false; } } // Claude unsure: try the simple patterns too
+    if (!p) p = rulesParse(plain, ctx);
     const done = (say, action, jobId) => ({ say, action, job_id: jobId || null, by_claude: byClaude });
     const PRONOUN = /^(?:job\s+)?(?:that|this|it|the last)(?:\s+(?:job|one|ticket))?$/i;
     // Which job they mean: Claude's pick, "that job" = the last one, or the number/name said.
@@ -400,12 +437,22 @@ They said: "${said.replace(/"/g, "'")}"`;
     return done('Sorry, I didn\'t get that. You can say: new job for a customer and what it is; move a job number to a phase; where is a job; read me a job; or add a note to a job.', 'unknown');
   }
 
+  // v1.34: answer in the link's language. The work is done in English; the answer is translated by Claude when it's on.
+  // Without Claude the answer stays in English (the page says so).
+  async function handle(l, said) {
+    const out = await handleEnglish(l, said);
+    if (l.lang && l.lang !== 'en' && translateApi && l.ai_enabled && process.env.ANTHROPIC_API_KEY) {
+      try { out.say_en = out.say; out.say = await translateApi.translate(l.business_id, out.say, l.lang, 'voice-reply'); } catch (e) { /* keep English */ }
+    }
+    return out;
+  }
+
   async function voicePage(l) {
     const mine = (await pool.query(`SELECT j.id, j.job_number, j.name, j.customer_name, j.voice_move, j.called_in, k.name AS phase
       FROM jobs j LEFT JOIN job_columns k ON k.id=j.column_id WHERE j.business_id=$1 AND (j.voice_move->>'link_id')::int = $2 ORDER BY j.job_number`, [l.business_id, l.id])).rows;
     const called = (await pool.query(`SELECT j.id, j.job_number, j.name, j.customer_name, j.called_in, j.new_customer, j.created_at FROM jobs j
       WHERE j.business_id=$1 AND j.called_in_by=$2 AND j.created_at > now() - interval '7 days' ORDER BY j.id DESC LIMIT 20`, [l.business_id, l.name])).rows;
-    return { name: l.name, business_name: l.business_name, logo_url: l.logo_url, smart: !!(l.ai_enabled && process.env.ANTHROPIC_API_KEY), to_confirm: mine, called_in: called };
+    return { name: l.name, business_name: l.business_name, logo_url: l.logo_url, lang: l.lang || 'en', smart: !!(l.ai_enabled && process.env.ANTHROPIC_API_KEY), to_confirm: mine, called_in: called };
   }
   app.get('/api/public/voice/:token', wrap(async (req, res) => { res.set('Cache-Control', 'no-store'); res.json(await voicePage(await linkOf(req.params.token))); }));
   // What was said → do it → say the answer. ?format=text answers with just the sentence (for Siri Shortcuts).
@@ -413,7 +460,7 @@ They said: "${said.replace(/"/g, "'")}"`;
   async function runCommand(l, raw) {
     const said = String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 1000);
     let out;
-    if (!said) out = { say: 'I didn\'t hear anything. Try again.', action: 'none' };
+    if (!said) { out = { say: 'I didn\'t hear anything. Try again.', action: 'none' }; if (l.lang && l.lang !== 'en') out.say = { es: 'No escuché nada. Inténtalo de nuevo.', de: 'Ich habe nichts gehört. Versuch es nochmal.', pdt: 'Ekj hab nuscht jeheat. Versäakj et noch emol.' }[l.lang] || out.say; }
     else {
       const now = Date.now(); const h = (hits.get(l.id) || []).filter((t) => now - t < 60000);
       if (h.length >= PER_MINUTE) fail(429, 'Too many voice commands in a minute. Wait a moment.');
@@ -423,7 +470,7 @@ They said: "${said.replace(/"/g, "'")}"`;
       out = await handle(l, said);
       if (out.job_id) await pool.query('UPDATE voice_links SET last_job_id=$1 WHERE id=$2', [out.job_id, l.id]);
       await pool.query('INSERT INTO voice_log (business_id, link_id, said, action, job_id, reply, by_claude) VALUES ($1,$2,$3,$4,$5,$6,$7)',
-        [l.business_id, l.id, said, out.action, out.job_id, out.say, !!out.by_claude]);
+        [l.business_id, l.id, said, out.action, out.job_id, out.say_en || out.say, !!out.by_claude]);
     }
     return out;
   }
@@ -433,14 +480,24 @@ They said: "${said.replace(/"/g, "'")}"`;
     if (!l) l = (await pool.query(`INSERT INTO voice_links (business_id, name, token, user_id) VALUES ($1,$2,$3,$4)
       ON CONFLICT (business_id, user_id) WHERE user_id IS NOT NULL DO UPDATE SET name=EXCLUDED.name RETURNING *`, [req.user.business_id, req.user.name, newToken(), req.user.id])).rows[0];
     const b = (await pool.query('SELECT ai_enabled FROM businesses WHERE id=$1', [req.user.business_id])).rows[0];
-    l.name = req.user.name; l.ai_enabled = b.ai_enabled;
+    l.name = req.user.name; l.ai_enabled = b.ai_enabled; l.lang = LANGS.includes(req.body.lang) ? req.body.lang : 'en';
     res.json(await runCommand(l, req.body.text));
   }));
   app.post('/api/public/voice/:token', wrap(async (req, res) => {
     const l = await linkOf(req.params.token);
+    const lang = String(req.body.lang || req.query.lang || '');
+    if (LANGS.includes(lang) && lang !== l.lang) { await pool.query('UPDATE voice_links SET lang=$1 WHERE id=$2', [lang, l.id]); l.lang = lang; }
     const out = await runCommand(l, req.body.text || req.body.said);
     if (req.query.format === 'text') return res.type('text/plain').send(out.say);
     res.json({ ...out, page: await voicePage(l) });
+  }));
+  // v1.34: the 🌐 picker on the voice page saves the link's language (so Siri answers in it too).
+  app.post('/api/public/voice/:token/lang', wrap(async (req, res) => {
+    const l = await linkOf(req.params.token);
+    const lang = String(req.body.lang || '');
+    if (!LANGS.includes(lang)) fail(400, 'Pick a language');
+    await pool.query('UPDATE voice_links SET lang=$1 WHERE id=$2', [lang, l.id]);
+    res.json({ lang });
   }));
   // The caller confirms or sends back their own voice moves once they've stopped.
   async function ownMove(db, l, jobId) {
