@@ -33,18 +33,20 @@
 </style>
 </head>
 <body>
-<div class="doc" id="doc"><div class="err">Loading…</div></div>
+<div class="doc" id="doc"><div class="err">…</div></div>
+<script src="/i18n.js"></script>
 <script>
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const D = (s) => new Date(s + 'T00:00:00Z');
-const fmt = (s) => D(s).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'short', day: 'numeric' });
+const tt = I18N.t;
+const fmt = (s) => D(s).toLocaleDateString(I18N.locale, { timeZone: 'UTC', weekday: 'long', month: 'short', day: 'numeric' });
 const addDays = (s, n) => { const d = D(s); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 async function load() {
   const t = location.hash.slice(1);
   const r = await fetch('/api/public/schedule/' + encodeURIComponent(t), { cache: 'no-store' });
   const p = await r.json().catch(() => ({}));
-  if (!r.ok) { document.getElementById('doc').innerHTML = `<div class="err"><b>Schedule not available</b><p>${esc(p.error || 'This link is not valid.')}</p></div>`; return; }
-  document.title = `${p.crew_name} · schedule`;
+  if (!r.ok) { document.getElementById('doc').innerHTML = `<div class="err"><b>${tt('Schedule not available')}</b><p>${esc(p.error || tt('This link is not valid.'))}</p></div>`; return; }
+  document.title = `${p.crew_name} · ${tt('My schedule')}`;
   const by = new Map();
   for (const e of p.days) { if (!by.has(e.day)) by.set(e.day, []); by.get(e.day).push(e); }
   if (!by.has(p.today)) by.set(p.today, []);
@@ -52,20 +54,21 @@ async function load() {
   const html = days.map((d) => {
     const list = by.get(d);
     const cls = d === p.today ? 'today' : (d < p.today ? 'past' : '');
-    const tag = d === p.today ? '<span>TODAY</span>' : (d === addDays(p.today, 1) ? '<span style="background:#555">TOMORROW</span>' : '');
+    const tag = d === p.today ? `<span>${tt('TODAY')}</span>` : (d === addDays(p.today, 1) ? `<span style="background:#555">${tt('TOMORROW')}</span>` : '');
     return `<div class="day ${cls}"><h2>${fmt(d)}${tag}</h2>${list.length ? list.map((e) => {
       const what = e.job ? `#${e.job.number} ${esc(e.job.name)}` : esc(e.label || '');
-      const addr = e.job && e.job.address ? `<div>${esc(e.job.address)}</div><a class="map" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(e.job.address)}" target="_blank" rel="noopener">📍 Map / directions</a>` : '';
-      return `<div class="e ${e.status}"><div class="st">${e.everyone ? 'Everyone · ' : ''}${esc(e.status_name)}</div>
+      const addr = e.job && e.job.address ? `<div>${esc(e.job.address)}</div><a class="map" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(e.job.address)}" target="_blank" rel="noopener">${tt('📍 Map / directions')}</a>` : '';
+      return `<div class="e ${e.status}"><div class="st">${e.everyone ? tt('Everyone · ') : ''}${esc(tt(e.status_name))}</div>
         <div class="what">${e.status === 'problem' ? '⚠ ' : ''}${what}</div>${e.job && e.job.customer ? `<div>${esc(e.job.customer)}</div>` : ''}${addr}
         ${e.note ? `<div class="note">${esc(e.note)}</div>` : ''}</div>`;
-    }).join('') : '<div class="none">Nothing on the schedule.</div>'}</div>`;
+    }).join('') : `<div class="none">${tt('Nothing on the schedule.')}</div>`}</div>`;
   }).join('');
-  document.getElementById('doc').innerHTML = `<div class="head"><div>${p.logo_url ? `<img src="${esc(p.logo_url)}" alt="">` : ''}<b>${esc(p.business_name)}</b><small>Crew schedule</small></div>
-    <div><h1>${esc(p.crew_name)}</h1><div class="upd">Updated ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</div></div></div>
-    ${html}<div class="foot">This page always shows the latest schedule. Pull down or reopen the link to refresh.</div>`;
+  document.getElementById('doc').innerHTML = `<div class="head"><div>${p.logo_url ? `<img src="${esc(p.logo_url)}" alt="">` : ''}<b>${esc(p.business_name)}</b><small>${tt('Crew schedule')}</small><div style="margin-top:6px">${I18N.picker()}</div></div>
+    <div><h1>${esc(p.crew_name)}</h1><div class="upd">${tt('Updated {time}', { time: new Date().toLocaleTimeString(I18N.locale, { hour: 'numeric', minute: '2-digit' }) })}</div></div></div>
+    ${html}<div class="foot">${tt('This page always shows the latest schedule. Pull down or reopen the link to refresh.')}</div>`;
+  I18N.wire(() => load().catch(() => {}));
 }
-load().catch(() => { document.getElementById('doc').innerHTML = '<div class="err">Could not load the schedule. Check your signal and try again.</div>'; });
+load().catch(() => { document.getElementById('doc').innerHTML = `<div class="err">${tt('Could not load the schedule. Check your signal and try again.')}</div>`; });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) load().catch(() => {}); });
 setInterval(() => { if (!document.hidden) load().catch(() => {}); }, 5 * 60 * 1000);
 </script>
