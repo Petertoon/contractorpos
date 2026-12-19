@@ -7,7 +7,7 @@ const crypto = require('crypto');
 const API = (process.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com').replace(/\/$/, '');
 const MODEL = process.env.CLAUDE_TRANSLATE_MODEL || process.env.CLAUDE_VOICE_MODEL || 'claude-haiku-5-5';
 const NAMES = { en: 'English', es: 'Spanish (as spoken in Texas and Mexico)', de: 'German', pdt: 'Plautdietsch (Mennonite Low German, common Mennonite spelling)' };
-const PER_DAY = 400; // per business
+const PER_DAY = 1500; // per business (a whole board in a new language is ~100)
 
 module.exports = function setupTranslate(app, deps) {
   const { pool, wrap, fail, requireLogin, requireBusiness } = deps;
@@ -77,26 +77,28 @@ ${text}`;
     return { business_id: c.business_id, texts: rows.flatMap((r) => [r.label, r.note, r.name]) };
   }
   const onSheet = (sheet, text) => { text = String(text || '').trim(); return !!text && text.split(' — ').every((x) => sheet.texts.some((s) => s && String(s).trim() === x.trim())); };
+  // Many texts at once. Each one not allowed (allowed() false) or not translatable comes back null = keep as typed.
+  async function batch(businessId, list, to, max, allowed) {
+    const texts = list.slice(0, max).map((x) => String(x || ''));
+    to = String(to || '');
+    if (!NAMES[to]) fail(400, 'Pick a language');
+    if (!(await canTranslate(businessId))) fail(403, 'Translating needs the ✨ Claude add-on. Ask the office to turn it on.');
+    const out = [];
+    for (let i = 0; i < texts.length; i += 6) { // a few at a time
+      out.push(...await Promise.all(texts.slice(i, i + 6).map(async (x) => {
+        if (!x.trim() || !allowed(x)) return null;
+        try { return await translate(businessId, x, to); } catch (e) { return null; }
+      })));
+    }
+    return { texts: out };
+  }
   // v1.34.1: the 🌐 English / Español button on the phone pages translates the whole page at once: { texts: [...], to }.
   // One text at a time ({ text, to }) still works. Up to 60 texts; each one is saved, so a page costs nothing the second time.
   function phoneRoutes(path, sheetOf) {
     app.get(`/api/public/${path}/:token/translate`, wrap(async (req, res) => { res.json({ on: await canTranslate((await sheetOf(req.params.token)).business_id) }); }));
     app.post(`/api/public/${path}/:token/translate`, wrap(async (req, res) => {
       const sheet = await sheetOf(req.params.token);
-      if (Array.isArray(req.body.texts)) {
-        const texts = req.body.texts.slice(0, 60).map((x) => String(x || ''));
-        const to = String(req.body.to || '');
-        if (!NAMES[to]) fail(400, 'Pick a language');
-        if (!(await canTranslate(sheet.business_id))) fail(403, 'Translating needs the ✨ Claude add-on. Ask the office to turn it on.');
-        const out = [];
-        for (let i = 0; i < texts.length; i += 6) { // a few at a time
-          out.push(...await Promise.all(texts.slice(i, i + 6).map(async (x) => {
-            if (!onSheet(sheet, x)) return null;
-            try { return await translate(sheet.business_id, x, to); } catch (e) { return null; } // null = keep it as typed
-          })));
-        }
-        return res.json({ texts: out });
-      }
+      if (Array.isArray(req.body.texts)) return res.json(await batch(sheet.business_id, req.body.texts, req.body.to, 60, (x) => onSheet(sheet, x)));
       if (!onSheet(sheet, req.body.text)) fail(400, 'Only text from this page can be translated here.');
       res.json(await route(sheet.business_id, req.body));
     }));
@@ -105,7 +107,12 @@ ${text}`;
   phoneRoutes('schedule', schedSheet);
   if (deps.work) phoneRoutes('work', workSheet); // ShopFloorPOS passes { work: true }
   // Job board / ticket (logged in).
-  app.post('/api/translate', requireLogin, requireBusiness, wrap(async (req, res) => { res.json(await route(req.user.business_id, req.body)); }));
+  // The 🌐 button on the job board sends the whole board's job text at once ({ texts: [...], to }, up to 150).
+  app.get('/api/translate', requireLogin, requireBusiness, wrap(async (req, res) => { res.json({ on: await canTranslate(req.user.business_id) }); }));
+  app.post('/api/translate', requireLogin, requireBusiness, wrap(async (req, res) => {
+    if (Array.isArray(req.body.texts)) return res.json(await batch(req.user.business_id, req.body.texts, req.body.to, 150, () => true));
+    res.json(await route(req.user.business_id, req.body));
+  }));
 
   return { translate, canTranslate, LANG_NAMES: NAMES };
 };
