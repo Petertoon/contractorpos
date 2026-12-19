@@ -2,6 +2,7 @@
 // Takes the picture with the phone camera, shrinks it to a small JPEG (fast on a weak signal),
 // asks Claude to read store/date/total when that's available, and gives back the values to save.
 (function () {
+  const t = (s, v) => (window.I18N ? window.I18N.t(s, v) : s); // crew pages load /i18n.js; office pages stay English
   const CATS = [['materials', 'Materials'], ['fuel', 'Fuel'], ['rental', 'Equipment rental'], ['tools', 'Tools'], ['fees', 'Permits / fees'], ['other', 'Other']];
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -9,7 +10,7 @@
   // Phone photos are 3–12 MB; a receipt reads fine at 1600 px. Returns a JPEG data URL.
   function shrink(file, max = 1600) {
     return new Promise((resolve, reject) => {
-      if (!file || !/^image\//.test(file.type || 'image/')) { reject(new Error('Choose a photo of the receipt')); return; }
+      if (!file || !/^image\//.test(file.type || 'image/')) { reject(new Error(t('Choose a photo of the receipt'))); return; }
       const url = URL.createObjectURL(file);
       const img = new Image();
       img.onload = () => {
@@ -31,16 +32,16 @@
     const v = o.values || {};
     return `<div class="rk">
       <input type="file" accept="image/*" capture="environment" class="rk-file" hidden>
-      <button type="button" class="rk-snap">${v.has_photo || v.photo_url ? '📸 Retake picture' : '📸 Take picture of receipt'}</button>
+      <button type="button" class="rk-snap">${v.has_photo || v.photo_url ? t('📸 Retake picture') : t('📸 Take picture of receipt')}</button>
       <div class="rk-prev"${v.photo_url ? '' : ' hidden'}>${v.photo_url ? `<img src="${esc(v.photo_url)}" alt="Receipt">` : ''}</div>
       <div class="rk-msg"></div>
       <div class="rk-grid">
-        <div><label>Total paid</label><input name="rk_amount" inputmode="decimal" placeholder="0.00" value="${v.amount_cents ? (v.amount_cents / 100).toFixed(2) : ''}"></div>
-        <div><label>Date</label><input name="rk_date" type="date" value="${esc(v.spent_on || today())}"></div>
+        <div><label>${t('Total paid')}</label><input name="rk_amount" inputmode="decimal" placeholder="0.00" value="${v.amount_cents ? (v.amount_cents / 100).toFixed(2) : ''}"></div>
+        <div><label>${t('Date')}</label><input name="rk_date" type="date" value="${esc(v.spent_on || today())}"></div>
       </div>
-      <label>Store</label><input name="rk_vendor" maxlength="80" placeholder="Home Depot, supply house, gas station…" value="${esc(v.vendor || '')}">
-      <label>What for</label><select name="rk_cat">${CATS.map(([k, n]) => `<option value="${k}" ${(v.category || 'materials') === k ? 'selected' : ''}>${n}</option>`).join('')}</select>
-      <label>Note</label><input name="rk_note" maxlength="300" placeholder="Extra wire for the shop, fuel for the skid steer…" value="${esc(v.note || '')}">
+      <label>${t('Store')}</label><input name="rk_vendor" maxlength="80" placeholder="${t('Home Depot, supply house, gas station…')}" value="${esc(v.vendor || '')}">
+      <label>${t('What for')}</label><select name="rk_cat">${CATS.map(([k, n]) => `<option value="${k}" ${(v.category || 'materials') === k ? 'selected' : ''}>${t(n)}</option>`).join('')}</select>
+      <label>${t('Note')}</label><input name="rk_note" maxlength="300" placeholder="${t('Extra wire for the shop, fuel for the skid steer…')}" value="${esc(v.note || '')}">
     </div>`;
   }
 
@@ -55,13 +56,13 @@
       e.target.value = '';
       if (!f) return;
       try {
-        busy = true; msg('Getting the picture ready…');
+        busy = true; msg(t('Getting the picture ready…'));
         photo = await shrink(f);
         $('.rk-prev').innerHTML = `<img src="${photo}" alt="Receipt">`; $('.rk-prev').hidden = false;
-        $('.rk-snap').textContent = '📸 Retake picture';
+        $('.rk-snap').textContent = t('📸 Retake picture');
         readByClaude = false;
         if (opts.canRead && opts.readUrl) {
-          msg('🤖 Claude is reading the receipt…');
+          msg(t('🤖 Claude is reading the receipt…'));
           try {
             const r = await opts.postJson(opts.readUrl, { photo });
             if (r.amount_cents) root.querySelector('[name=rk_amount]').value = (r.amount_cents / 100).toFixed(2);
@@ -70,8 +71,8 @@
             if (r.category) root.querySelector('[name=rk_cat]').value = r.category;
             if (r.summary && !root.querySelector('[name=rk_note]').value && r.summary !== 'not readable') root.querySelector('[name=rk_note]').value = r.summary;
             readByClaude = true;
-            msg('✓ Claude filled it in. Check the total, then save.', 'ok');
-          } catch (err) { msg(err.message + ' Type the total below.', 'bad'); }
+            msg(t('✓ Claude filled it in. Check the total, then save.'), 'ok');
+          } catch (err) { msg(err.message + t(' Type the total below.'), 'bad'); }
         } else msg('');
         const a = root.querySelector('[name=rk_amount]'); if (!a.value) a.focus();
       } catch (err) { msg(err.message, 'bad'); } finally { busy = false; }
@@ -82,7 +83,7 @@
       values() {
         const raw = String(root.querySelector('[name=rk_amount]').value || '').replace(/[$,\s]/g, '');
         const n = Number(raw);
-        if (!raw || !Number.isFinite(n) || n <= 0) throw new Error('Type the receipt total');
+        if (!raw || !Number.isFinite(n) || n <= 0) throw new Error(t('Type the receipt total'));
         return { photo, amount_cents: Math.round(n * 100), spent_on: root.querySelector('[name=rk_date]').value,
           vendor: root.querySelector('[name=rk_vendor]').value.trim(), category: root.querySelector('[name=rk_cat]').value,
           note: root.querySelector('[name=rk_note]').value.trim(), read_by_claude: readByClaude };
