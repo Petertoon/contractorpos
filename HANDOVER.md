@@ -1,8 +1,8 @@
-[HANDOVER (17).md](https://github.com/user-attachments/files/36413133/HANDOVER.17.md)
+[HANDOVER (18).md](https://github.com/user-attachments/files/36578554/HANDOVER.18.md)
 [HANDOVER (100).md](https://github.com/user-attachments/files/35694185/HANDOVER.100.md)
 # ContractorPOS — Build Handover
 
-Last updated: 2026-12-15 · Current version: **ContractorPOS v1.33**
+Last updated: 2026-12-18 · Current version: **ContractorPOS v1.34**
 
 **ContractorPOS is a separate product from MultiPOS** (the store POS): its own GitHub repo, Render web service and database.
 Changes to one never affect the other. It started as a copy of MultiPOS v1.10, so sections 1–9 describe that shared foundation
@@ -505,3 +505,13 @@ Same rules, numbers and wording as MultiPOS v1.15 (SECURITY-HANDOVER.md). Code i
 - A panel in the bottom-right shows what was heard and the answer (also spoken, with the tap-to-wake fix), plus type-a-command, 🎤 Talk again, 🔁 Say it again, 🔊 Read back on/off (remembered per browser, `board_readback`). The board reloads, and the card that was talked about scrolls into view and **flashes yellow** (`talkFlash`, survives redraws for 3.5 s). "Open 1024" / "Pull up 1024" also opens the ticket; a note to the open ticket shows right away.
 - Voice moves from the board are highlighted until confirmed, like from the phone.
 - Tests: `tests/cv_talk.py` (15 checks).
+
+## 45. Languages for the crew — Spanish, German, Plautdietsch (ContractorPOS v1.34)
+- **Phone pages in the crew's language:** crew link (`/c`), crew calendar (`/s`), voice page (`/v`) and the receipt form. A **🌐 picker** at the top of each (English / Español / Deutsch / Plautdietsch); each phone remembers its choice (`localStorage crew_lang`). A phone set to Spanish or German opens in that language by itself. **Only the program's own words change** — job names, customers, notes and phase names stay exactly as typed. The office pages stay English.
+- **All the words are in one file, `public/i18n.js`** (one line per phrase: English, Español, Deutsch, Plautdietsch). To fix a word, change it there. Plautdietsch has no single spelling; it follows common Mennonite spelling and is meant to be corrected by someone who speaks it. Same file in ShopFloorPOS.
+- **Voice in Spanish / German / Plautdietsch:** the voice page listens in the picked language (Spanish = es-US; German and Plautdietsch = de-DE, browsers have no Plautdietsch speech) and reads answers with a voice in that language. The link remembers its language (`voice_links.lang`, `POST /api/public/voice/:token/lang`), so the Siri Shortcut answers in it too.
+  - **With ✨ Claude on:** say it any way; the job is saved **in English** for the office (a note gets the English plus their own words in parentheses), and the answer is translated back (`voice_log.reply` keeps the English).
+  - **Without Claude:** simple commands work — "nuevo trabajo para…", "mover 1024 a…/al siguiente", "léeme 1024", "dónde está…", "agrega una nota a…", "el precio de 1024 es…", "ese trabajo"; German "neuer Auftrag für…", "verschiebe 1024 nach…/weiter", "lies mir 1024 vor", "Notiz zu…"; Plautdietsch "schuw 1024 no…", "les mie 1024 väa". Job text stays in the words said, and answers come back in English (the page says so). `toEnglishCommand()` in voice.js.
+- **🌐 Translate button** (needs the ✨ Claude add-on): on the crew link next to the job description, the crew's part, the notes and the Q&A answers (into the phone's language; tap again for the original), and on the job ticket next to the description and 📝 notes (into English). `translate.js`: `POST /api/translate` (logged in), `GET/POST /api/public/crew/:token/translate` (only text that is on that crew's own sheet, so the link can't be used as a free translator). Each translation is saved in `translations`, so the same note is only paid for once; 400 a day per business; logged in `claude_requests` as `translate` / `voice-reply`. Model `CLAUDE_TRANSLATE_MODEL` (default: same as voice, claude-haiku-5-5).
+- Tests: `tests/cv_lang_api.py` (18 checks without Claude, 10 with), `tests/cv_lang_ui.py` (17).
+
