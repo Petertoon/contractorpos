@@ -493,6 +493,7 @@
     #printArea .totals div { display: flex; justify-content: space-between; padding: 2px 0; }
     #printArea .totals .b { font-weight: 800; font-size: 16px; border-top: 2px solid #000; padding-top: 4px; }
   }
+  .tr-btn { background: none; border: 0; padding: 0 0 0 6px; color: var(--accent, #1f6feb); font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; }
 </style>
 </head>
 <body class="cp">
@@ -1292,7 +1293,7 @@ function renderTicket() {
     ${schedHtml(j)}
     <h3 style="margin-top:16px">Job details</h3>
     <div class="info">
-      ${j.description ? `<div>${esc(j.description).replace(/\n/g, '<br>')}</div>` : ''}
+      ${j.description ? `<div><span class="trx">${esc(j.description).replace(/\n/g, '<br>')}</span>${trBtn(j.description)}</div>` : ''}
       ${j.customer_name ? `<div><b>Customer</b>${esc(j.customer_name)}</div>` : ''}
       ${j.customer_phone ? `<div><b>Phone</b><a href="tel:${esc(j.customer_phone)}">${esc(j.customer_phone)}</a></div>` : ''}
       ${j.job_address ? `<div><b>Job site</b>${mapUrl ? `<a href="${mapUrl}" target="_blank" rel="noopener">${esc(j.job_address)}</a>` : esc(j.job_address)}</div>` : ''}
@@ -1302,7 +1303,7 @@ function renderTicket() {
       <div><b>Progress</b>${j.progress}%</div>
     </div>
     <h3 style="margin-top:16px">History</h3>
-    <div class="hist">${j.history.slice(0, 40).map((h) => `<div>${esc(h.action)}<small>${fmtDateTime(h.created_at)}${h.user_name ? ' · ' + esc(h.user_name) : ''}</small></div>`).join('')}</div>`;
+    <div class="hist">${j.history.slice(0, 40).map((h) => `<div>${/^📝 Note/.test(h.action) ? `<span class="trx">${esc(h.action)}</span>${trBtn(h.action)}` : esc(h.action)}<small>${fmtDateTime(h.created_at)}${h.user_name ? ' · ' + esc(h.user_name) : ''}</small></div>`).join('')}</div>`;
   $('#payBtn').onclick = () => payDialog();
   $('#finishBtn').onclick = () => finishDialog();
   $('#tSide').onclick = (e) => {
@@ -2378,6 +2379,22 @@ $('#photoFile').onchange = () => run(async () => { const r = await uploadPicked(
 $('#aiBtn').onclick = () => claudeDialog();
 
 const aiOn = () => !!(me && me.features && me.features.ai_estimates);
+// v1.34 🌐 Translate on the ticket's description and notes (a Spanish or German note from the crew → English).
+const TR_TO = { en: 'English' }; const trTo = 'en';
+const trBtn = (txt) => (aiOn() && txt ? `<button type="button" class="tr-btn" data-tr="${esc(txt)}" title="Translate with Claude">🌐 ${trTo === 'en' ? 'Translate' : TR_TO[trTo]}</button>` : '');
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('.tr-btn'); if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  const box = b.previousElementSibling; if (!box || !box.classList.contains('trx')) return;
+  if (box.dataset.orig != null) { box.innerHTML = box.dataset.orig; delete box.dataset.orig; b.textContent = `🌐 ${trTo === 'en' ? 'Translate' : TR_TO[trTo]}`; return; }
+  b.disabled = true; b.textContent = 'Translating…';
+  try {
+    const r = await api('/api/translate', { text: b.dataset.tr, to: trTo });
+    box.dataset.orig = box.innerHTML; box.innerHTML = esc(r.text).replace(/\n/g, '<br>');
+    b.textContent = 'Show original';
+  } catch (x) { toast(x.message, 'bad'); b.textContent = `🌐 ${trTo === 'en' ? 'Translate' : TR_TO[trTo]}`; }
+  b.disabled = false;
+});
 const ASK_IDEAS = ['Make a materials list', 'What is the square footage of each room?', 'List the electrical outlets, switches and fixtures',
   'Check the plans for anything missing or unclear', 'Write a scope of work I can use in the quote', 'What will the dirt work and concrete need?'];
 // The Ask Claude window: pick a plan or photo, tell Claude what you want.
