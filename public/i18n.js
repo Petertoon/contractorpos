@@ -261,12 +261,13 @@
   try { const m = JSON.parse(sessionStorage.getItem('tx_memo') || '[]'); m.forEach(([k, v]) => memo.set(k, v)); } catch (e) { /* ignore */ }
   const saveMemo = () => { try { sessionStorage.setItem('tx_memo', JSON.stringify([...memo].slice(-400))); } catch (e) { /* full */ } };
   const onCache = {};
-  async function translatePage(root, url) {
+  async function translatePage(root, url, opt) {
+    opt = opt || {};
     root = root || document.body;
     root.querySelectorAll('.tx-bar').forEach((x) => x.remove());
     const els = [...root.querySelectorAll('[data-tx]')];
     const put = (el, txt) => { el.textContent = txt; };
-    if (lang === 'en' || !els.length) { els.forEach((el) => put(el, el.dataset.tx)); return; }
+    if (lang === 'en' || !els.length) { els.forEach((el) => { if (el.textContent !== el.dataset.tx) put(el, el.dataset.tx); }); return; }
     if (onCache[url] === undefined) { try { onCache[url] = !!(await (await fetch(url)).json()).on; } catch (e) { onCache[url] = false; } }
     if (!onCache[url]) return; // no Claude: job text stays as typed
     const need = [...new Set(els.map((el) => el.dataset.tx).filter((x) => x && !memo.has(lang + '|' + x)))];
@@ -280,8 +281,8 @@
       } catch (e) { /* keep as typed */ }
     }
     const fresh = [...root.querySelectorAll('[data-tx]')]; // the page may have redrawn while waiting
-    fresh.forEach((el) => { el.classList.remove('tx-wait'); put(el, showOrig ? el.dataset.tx : (memo.get(lang + '|' + el.dataset.tx) || el.dataset.tx)); });
-    if (!fresh.length) return;
+    fresh.forEach((el) => { el.classList.remove('tx-wait'); const want = showOrig ? el.dataset.tx : (memo.get(lang + '|' + el.dataset.tx) || el.dataset.tx); if (el.textContent !== want) put(el, want); });
+    if (!fresh.length || opt.bar === false) return;
     const bar = document.createElement('button'); bar.type = 'button'; bar.className = 'tx-bar';
     bar.textContent = showOrig ? t('Showing what the office typed · Translate') : t('✨ Translated by Claude · Show original');
     bar.onclick = () => { showOrig = !showOrig; translatePage(root, url); };
