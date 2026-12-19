@@ -1,8 +1,8 @@
-[HANDOVER (18).md](https://github.com/user-attachments/files/36578554/HANDOVER.18.md)
+[HANDOVER (20).md](https://github.com/user-attachments/files/36579404/HANDOVER.20.md)
 [HANDOVER (100).md](https://github.com/user-attachments/files/35694185/HANDOVER.100.md)
 # ContractorPOS — Build Handover
 
-Last updated: 2026-12-18 · Current version: **ContractorPOS v1.34**
+Last updated: 2026-12-18 · Current version: **ContractorPOS v1.34.1**
 
 **ContractorPOS is a separate product from MultiPOS** (the store POS): its own GitHub repo, Render web service and database.
 Changes to one never affect the other. It started as a copy of MultiPOS v1.10, so sections 1–9 describe that shared foundation
@@ -514,4 +514,11 @@ Same rules, numbers and wording as MultiPOS v1.15 (SECURITY-HANDOVER.md). Code i
   - **Without Claude:** simple commands work — "nuevo trabajo para…", "mover 1024 a…/al siguiente", "léeme 1024", "dónde está…", "agrega una nota a…", "el precio de 1024 es…", "ese trabajo"; German "neuer Auftrag für…", "verschiebe 1024 nach…/weiter", "lies mir 1024 vor", "Notiz zu…"; Plautdietsch "schuw 1024 no…", "les mie 1024 väa". Job text stays in the words said, and answers come back in English (the page says so). `toEnglishCommand()` in voice.js.
 - **🌐 Translate button** (needs the ✨ Claude add-on): on the crew link next to the job description, the crew's part, the notes and the Q&A answers (into the phone's language; tap again for the original), and on the job ticket next to the description and 📝 notes (into English). `translate.js`: `POST /api/translate` (logged in), `GET/POST /api/public/crew/:token/translate` (only text that is on that crew's own sheet, so the link can't be used as a free translator). Each translation is saved in `translations`, so the same note is only paid for once; 400 a day per business; logged in `claude_requests` as `translate` / `voice-reply`. Model `CLAUDE_TRANSLATE_MODEL` (default: same as voice, claude-haiku-5-5).
 - Tests: `tests/cv_lang_api.py` (18 checks without Claude, 10 with), `tests/cv_lang_ui.py` (17).
+
+## 46. 🌐 English / Español button like the restaurant menu (ContractorPOS v1.34.1)
+- The language dropdown on the phone pages (crew link, crew calendar, voice page) is now **one pill button at the top, the same idea as the Lokaal restaurant menu**: it shows the language you can switch to ("🌐 Español" on an English page, "🌐 English" on a Spanish page). One tap switches. The small **▾** next to it picks Deutsch or Plautdietsch, and the button then toggles English ⇄ that language (`crew_lang` / `crew_lang2` in the phone).
+- **The whole page switches, job text too** (like the menu translates its items), when the ✨ Claude add-on is on: job name and description, the crew's part, the note, Q&A notes, and on the calendar the job names, labels and notes. At the bottom: "✨ Translated by Claude · Show original" (tap to see what the office typed, tap again to translate). Without Claude only the program's own words change.
+- How: mark a piece of page text with `data-tx="<text as typed>"` and call `I18N.translatePage(root, url)` after drawing. The page sends all its pieces in one request (`POST …/translate {texts:[…], to}`, up to 60; text that isn't on that page comes back null and stays as typed). Translations are saved on the server (`translations`) and in the phone for the visit, so a reload costs nothing. New route for the calendar: `GET/POST /api/public/schedule/:token/translate`.
+- The per-note 🌐 buttons on the crew link are gone (the page button does it all). The job ticket on the board keeps its 🌐 Translate next to the description and 📝 notes (into English, for the office).
+- Tests: `tests/cv_lang_ui.py` (22 checks), `tests/cv_lang_api.py` (11 with Claude).
 
