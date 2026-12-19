@@ -57,7 +57,7 @@ ${text}`;
     if (!/^[0-9a-f]{32}$/.test(String(t || ''))) fail(404, 'Not found');
     const c = (await pool.query(`SELECT c.id, c.job_id, c.note, c.packet_note, c.packet_files, j.business_id, j.name, j.description FROM job_crews c JOIN jobs j ON j.id=c.job_id WHERE c.packet_token=$1`, [t])).rows[0] || fail(404, 'Not found');
     const qa = (await pool.query(`SELECT estimate FROM job_files WHERE job_id=$1 AND kind='answer' AND id = ANY($2)`, [c.job_id, c.packet_files || []])).rows;
-    return { business_id: c.business_id, texts: [c.name, c.description, c.note, c.packet_note].concat(qa.flatMap((f) => ((f.estimate && f.estimate.thread) || []).map((x) => x.a))) };
+    return { business_id: c.business_id, texts: [c.name, c.description, c.note, c.packet_note].concat(qa.flatMap((f) => ((f.estimate && f.estimate.thread) || []).flatMap((x) => [x.q, x.a]))) };
   }
   // My work (/w, ShopFloorPOS): the order names, descriptions and assignment notes on that person's list.
   async function workSheet(t) {
@@ -67,16 +67,42 @@ ${text}`;
     const rows = (await pool.query('SELECT j.name, j.description, a.note FROM job_assignments a JOIN jobs j ON j.id=a.job_id WHERE a.employee_id=$1', [e.id])).rows;
     return { business_id: e.business_id, texts: rows.flatMap((r) => [r.name, r.description, r.note]) };
   }
+  // Crew calendar (/s, both programs): job names, labels and notes on that crew's schedule.
+  async function schedSheet(t) {
+    if (!/^[0-9a-f]{32}$/.test(String(t || ''))) fail(404, 'Not found');
+    const c = (await pool.query('SELECT id, business_id, link_on, active FROM sched_crews WHERE link_token=$1', [t])).rows[0];
+    if (!c || !c.link_on || !c.active) fail(404, 'This schedule link is turned off. Ask the office for a new one.');
+    const rows = (await pool.query(`SELECT e.label, e.note, j.name FROM sched_entries e LEFT JOIN jobs j ON j.id=e.job_id
+      WHERE e.business_id=$1 AND (e.crew_id=$2 OR e.crew_id IS NULL) AND e.shared AND e.day > now() - interval '5 days'`, [c.business_id, c.id])).rows;
+    return { business_id: c.business_id, texts: rows.flatMap((r) => [r.label, r.note, r.name]) };
+  }
   const onSheet = (sheet, text) => { text = String(text || '').trim(); return !!text && text.split(' — ').every((x) => sheet.texts.some((s) => s && String(s).trim() === x.trim())); };
+  // v1.34.1: the 🌐 English / Español button on the phone pages translates the whole page at once: { texts: [...], to }.
+  // One text at a time ({ text, to }) still works. Up to 60 texts; each one is saved, so a page costs nothing the second time.
   function phoneRoutes(path, sheetOf) {
     app.get(`/api/public/${path}/:token/translate`, wrap(async (req, res) => { res.json({ on: await canTranslate((await sheetOf(req.params.token)).business_id) }); }));
     app.post(`/api/public/${path}/:token/translate`, wrap(async (req, res) => {
       const sheet = await sheetOf(req.params.token);
+      if (Array.isArray(req.body.texts)) {
+        const texts = req.body.texts.slice(0, 60).map((x) => String(x || ''));
+        const to = String(req.body.to || '');
+        if (!NAMES[to]) fail(400, 'Pick a language');
+        if (!(await canTranslate(sheet.business_id))) fail(403, 'Translating needs the ✨ Claude add-on. Ask the office to turn it on.');
+        const out = [];
+        for (let i = 0; i < texts.length; i += 6) { // a few at a time
+          out.push(...await Promise.all(texts.slice(i, i + 6).map(async (x) => {
+            if (!onSheet(sheet, x)) return null;
+            try { return await translate(sheet.business_id, x, to); } catch (e) { return null; } // null = keep it as typed
+          })));
+        }
+        return res.json({ texts: out });
+      }
       if (!onSheet(sheet, req.body.text)) fail(400, 'Only text from this page can be translated here.');
       res.json(await route(sheet.business_id, req.body));
     }));
   }
   phoneRoutes('crew', crewSheet);
+  phoneRoutes('schedule', schedSheet);
   if (deps.work) phoneRoutes('work', workSheet); // ShopFloorPOS passes { work: true }
   // Job board / ticket (logged in).
   app.post('/api/translate', requireLogin, requireBusiness, wrap(async (req, res) => { res.json(await route(req.user.business_id, req.body)); }));
