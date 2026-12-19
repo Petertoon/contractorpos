@@ -12,6 +12,9 @@
     ['Language', 'Idioma', 'Sprache', 'Sproak'],
     ['🌐 Translate', '🌐 Traducir', '🌐 Übersetzen', '🌐 Äwasate'],
     ['Show original', 'Ver original', 'Original zeigen', 'Original wiese'],
+    ['✨ Translated by Claude · Show original', '✨ Traducido por Claude · Ver original', '✨ Von Claude übersetzt · Original zeigen', '✨ Von Claude äwasat · Original wiese'],
+    ['Showing what the office typed · Translate', 'Mostrando lo que escribió la oficina · Traducir', 'So wie das Büro es geschrieben hat · Übersetzen', 'Soo aus daut Büro et jeschräwe haft · Äwasate'],
+    ['Other languages', 'Otros idiomas', 'Andere Sprachen', 'Aundre Sproake'],
     ['Translating…', 'Traduciendo…', 'Wird übersetzt…', 'Äwasat…'],
     ["Couldn't translate right now.", 'No se pudo traducir ahora.', 'Übersetzen geht gerade nicht.', 'Äwasate jeit nu nich.'],
     // crew link (c.html)
@@ -219,18 +222,80 @@
     if (v) x = x.replace(/\{(\w+)\}/g, (m, k) => (v[k] != null ? v[k] : m));
     return x;
   }
-  // 🌐 language picker: put I18N.picker() in the page, then call I18N.wire() once it's on the page.
+  // 🌐 One button, like the restaurant menu: it shows the language you can switch to ("🌐 English" while the page is in
+  // Spanish, "🌐 Español" while it's in English). Tap = switch. The little ▾ picks the other language (Deutsch, Plautdietsch).
+  // Put I18N.picker() in the page, then call I18N.wire(onChange) once it's on the page.
+  let other = 'es';
+  try { const o = localStorage.getItem('crew_lang2'); if (o && LANGS[o] && o !== 'en') other = o; } catch (e) { /* ignore */ }
+  if (lang !== 'en') other = lang;
   function picker() {
-    return `<label class="i18n-pick" title="${t('Language')}">🌐 <select id="langPick" aria-label="${t('Language')}">${Object.entries(LANGS).map(([k, n]) => `<option value="${k}" ${k === lang ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`;
+    const next = lang === 'en' ? other : 'en';
+    return `<span class="i18n-pill"><button type="button" id="langPick" class="i18n-btn" lang="${next === 'pdt' ? 'nds' : next}">🌐 ${LANGS[next]}</button><button type="button" id="langMore" class="i18n-more" title="${t('Other languages')}" aria-label="${t('Other languages')}">▾</button></span>`;
+  }
+  function setLang(l, onChange) {
+    lang = l; if (l !== 'en') other = l;
+    try { localStorage.setItem('crew_lang', lang); localStorage.setItem('crew_lang2', other); } catch (e) { /* ignore */ }
+    document.documentElement.lang = lang === 'pdt' ? 'nds' : lang;
+    if (onChange) onChange(lang); else location.reload();
   }
   function wire(onChange) {
-    const s = document.getElementById('langPick'); if (!s) return;
-    s.onchange = () => { lang = s.value; try { localStorage.setItem('crew_lang', lang); } catch (e) { /* ignore */ } document.documentElement.lang = lang === 'pdt' ? 'nds' : lang; if (onChange) onChange(lang); else location.reload(); };
+    const b = document.getElementById('langPick'); if (!b) return;
+    b.onclick = () => setLang(lang === 'en' ? other : 'en', onChange);
+    const m = document.getElementById('langMore');
+    if (m) m.onclick = (e) => {
+      e.stopPropagation();
+      let menu = document.getElementById('langMenu');
+      if (menu) { menu.remove(); return; }
+      menu = document.createElement('div'); menu.id = 'langMenu'; menu.className = 'i18n-menu';
+      menu.innerHTML = Object.entries(LANGS).map(([k, n]) => `<button type="button" data-l="${k}" class="${k === lang ? 'on' : ''}">${k === lang ? '✓ ' : ''}${n}</button>`).join('');
+      m.parentNode.appendChild(menu);
+      menu.onclick = (ev) => { const x = ev.target.closest('[data-l]'); if (!x) return; menu.remove(); if (x.dataset.l !== lang) setLang(x.dataset.l, onChange); };
+      setTimeout(() => document.addEventListener('click', function off() { const mm = document.getElementById('langMenu'); if (mm) mm.remove(); document.removeEventListener('click', off); }), 0);
+    };
+  }
+
+  // Whole-page translation of what the office typed (job names, notes…), like the menu translates its items.
+  // Mark each piece with data-tx="<the text as typed>". Needs the ✨ Claude add-on (url answers { on: true }).
+  // Translations are kept in this phone too, so redraws and reloads don't ask again.
+  const memo = new Map(); let showOrig = false;
+  try { const m = JSON.parse(sessionStorage.getItem('tx_memo') || '[]'); m.forEach(([k, v]) => memo.set(k, v)); } catch (e) { /* ignore */ }
+  const saveMemo = () => { try { sessionStorage.setItem('tx_memo', JSON.stringify([...memo].slice(-400))); } catch (e) { /* full */ } };
+  const onCache = {};
+  async function translatePage(root, url) {
+    root = root || document.body;
+    root.querySelectorAll('.tx-bar').forEach((x) => x.remove());
+    const els = [...root.querySelectorAll('[data-tx]')];
+    const put = (el, txt) => { el.textContent = txt; };
+    if (lang === 'en' || !els.length) { els.forEach((el) => put(el, el.dataset.tx)); return; }
+    if (onCache[url] === undefined) { try { onCache[url] = !!(await (await fetch(url)).json()).on; } catch (e) { onCache[url] = false; } }
+    if (!onCache[url]) return; // no Claude: job text stays as typed
+    const need = [...new Set(els.map((el) => el.dataset.tx).filter((x) => x && !memo.has(lang + '|' + x)))];
+    if (need.length) {
+      els.forEach((el) => { if (!memo.has(lang + '|' + el.dataset.tx)) el.classList.add('tx-wait'); });
+      try {
+        const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ texts: need, to: lang }) });
+        const j = await r.json();
+        (j.texts || []).forEach((x, i) => memo.set(lang + '|' + need[i], x || need[i]));
+        saveMemo();
+      } catch (e) { /* keep as typed */ }
+    }
+    const fresh = [...root.querySelectorAll('[data-tx]')]; // the page may have redrawn while waiting
+    fresh.forEach((el) => { el.classList.remove('tx-wait'); put(el, showOrig ? el.dataset.tx : (memo.get(lang + '|' + el.dataset.tx) || el.dataset.tx)); });
+    if (!fresh.length) return;
+    const bar = document.createElement('button'); bar.type = 'button'; bar.className = 'tx-bar';
+    bar.textContent = showOrig ? t('Showing what the office typed · Translate') : t('✨ Translated by Claude · Show original');
+    bar.onclick = () => { showOrig = !showOrig; translatePage(root, url); };
+    root.appendChild(bar);
   }
   const css = document.createElement('style');
-  css.textContent = `.i18n-pick{display:inline-flex;align-items:center;gap:4px;font-size:14px;white-space:nowrap}.i18n-pick select{font-size:14px;padding:5px 6px;border-radius:7px;border:1px solid #ccc;background:#fff;color:#1d1d1b}
-  .tr-btn{background:none;border:0;padding:0 0 0 6px;color:#1f6feb;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap}.tr-note{display:block;font-size:12px;color:#b3261e;margin-top:3px}@media print{.tr-btn,.i18n-pick{display:none}}`;
+  css.textContent = `.i18n-pill{position:relative;display:inline-flex;align-items:stretch;border:1px solid rgba(128,128,128,.45);border-radius:999px;overflow:visible;vertical-align:middle;background:rgba(128,128,128,.08)}
+  .i18n-btn{background:none;border:0;color:inherit;font:inherit;font-size:15px;font-weight:700;padding:7px 8px 7px 14px;cursor:pointer;white-space:nowrap}
+  .i18n-more{background:none;border:0;border-left:1px solid rgba(128,128,128,.35);color:inherit;font-size:12px;padding:0 11px 0 9px;cursor:pointer}
+  .i18n-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:50;background:#fff;color:#1d1d1b;border:1px solid #ccc;border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.18);overflow:hidden;min-width:150px}
+  .i18n-menu button{display:block;width:100%;text-align:left;background:none;border:0;padding:11px 14px;font-size:15px;color:inherit;cursor:pointer}.i18n-menu button.on{font-weight:700}.i18n-menu button+button{border-top:1px solid #eee}
+  .tx-wait{opacity:.45}.tx-bar{display:block;margin:14px auto 4px;background:none;border:0;color:#1f6feb;font-size:13px;font-weight:700;cursor:pointer}
+  .tr-btn{background:none;border:0;padding:0 0 0 6px;color:#1f6feb;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap}.tr-note{display:block;font-size:12px;color:#b3261e;margin-top:3px}@media print{.tr-btn,.i18n-pill,.tx-bar{display:none}}`;
   document.head.appendChild(css);
   document.documentElement.lang = lang === 'pdt' ? 'nds' : lang;
-  window.I18N = { t, picker, wire, get lang() { return lang; }, get speech() { return SPEECH[lang]; }, get locale() { return LOCALE[lang]; }, LANGS };
+  window.I18N = { t, picker, wire, translatePage, get lang() { return lang; }, get speech() { return SPEECH[lang]; }, get locale() { return LOCALE[lang]; }, LANGS };
 }());
