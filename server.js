@@ -1664,7 +1664,8 @@ const jobCosts = require('./jobcosts')(app, { pool, wrap, fail, text, claude, ..
 jobsApi.setJobCosts(jobCosts);
 jobsApi.setProgress(require('./progress')(app, { pool, wrap, fail, text, ...jobsApi }));
 jobsApi.setEquipment(require('./equipment')(app, { pool, wrap, fail, text, feats, ...jobsApi }));
-require('./voice')(app, { pool, wrap, fail, text, feats, ...jobsApi });
+const translateApi = require('./translate')(app, { pool, wrap, fail, requireLogin, requireBusiness });
+require('./voice')(app, { pool, wrap, fail, text, feats, ...jobsApi, translateApi });
 require('./schedule')(app, { pool, wrap, fail, text, publicOrigin, token, feats, ...jobsApi });
 
 // ---------- QuickBooks Online (see qbo.js) ----------
