@@ -56,17 +56,18 @@ async function load() {
     const cls = d === p.today ? 'today' : (d < p.today ? 'past' : '');
     const tag = d === p.today ? `<span>${tt('TODAY')}</span>` : (d === addDays(p.today, 1) ? `<span style="background:#555">${tt('TOMORROW')}</span>` : '');
     return `<div class="day ${cls}"><h2>${fmt(d)}${tag}</h2>${list.length ? list.map((e) => {
-      const what = e.job ? `#${e.job.number} ${esc(e.job.name)}` : esc(e.label || '');
+      const what = e.job ? `#${e.job.number} <span data-tx="${esc(e.job.name)}">${esc(e.job.name)}</span>` : (e.label ? `<span data-tx="${esc(e.label)}">${esc(e.label)}</span>` : '');
       const addr = e.job && e.job.address ? `<div>${esc(e.job.address)}</div><a class="map" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(e.job.address)}" target="_blank" rel="noopener">${tt('📍 Map / directions')}</a>` : '';
       return `<div class="e ${e.status}"><div class="st">${e.everyone ? tt('Everyone · ') : ''}${esc(tt(e.status_name))}</div>
         <div class="what">${e.status === 'problem' ? '⚠ ' : ''}${what}</div>${e.job && e.job.customer ? `<div>${esc(e.job.customer)}</div>` : ''}${addr}
-        ${e.note ? `<div class="note">${esc(e.note)}</div>` : ''}</div>`;
+        ${e.note ? `<div class="note" data-tx="${esc(e.note)}">${esc(e.note)}</div>` : ''}</div>`;
     }).join('') : `<div class="none">${tt('Nothing on the schedule.')}</div>`}</div>`;
   }).join('');
-  document.getElementById('doc').innerHTML = `<div class="head"><div>${p.logo_url ? `<img src="${esc(p.logo_url)}" alt="">` : ''}<b>${esc(p.business_name)}</b><small>${tt('Crew schedule')}</small><div style="margin-top:6px">${I18N.picker()}</div></div>
+  document.getElementById('doc').innerHTML = `<div class="head"><div>${p.logo_url ? `<img src="${esc(p.logo_url)}" alt="">` : ''}<b>${esc(p.business_name)}</b><small>${tt('Crew schedule')}</small></div><div>${I18N.picker()}</div>
     <div><h1>${esc(p.crew_name)}</h1><div class="upd">${tt('Updated {time}', { time: new Date().toLocaleTimeString(I18N.locale, { hour: 'numeric', minute: '2-digit' }) })}</div></div></div>
     ${html}<div class="foot">${tt('This page always shows the latest schedule. Pull down or reopen the link to refresh.')}</div>`;
   I18N.wire(() => load().catch(() => {}));
+  I18N.translatePage(document.getElementById('doc'), `/api/public/schedule/${encodeURIComponent(t)}/translate`); // job names and notes too, with ✨ Claude
 }
 load().catch(() => { document.getElementById('doc').innerHTML = `<div class="err">${tt('Could not load the schedule. Check your signal and try again.')}</div>`; });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) load().catch(() => {}); });
