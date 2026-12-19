@@ -44,16 +44,18 @@
 </style>
 </head>
 <body>
-<div class="wrap" id="app"><div class="err">Loading…</div></div>
+<div class="wrap" id="app"><div class="err">…</div></div>
+<script src="/i18n.js"></script>
 <script>
 const T = location.hash.slice(1);
+const t = I18N.t;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let d = null, rec = null, listening = false, busy = false, lastReply = null, lastHeard = '';
 async function call(path, body) {
   const r = await fetch(`/api/public/voice/${encodeURIComponent(T)}${path}`, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { cache: 'no-store' });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(j.error || 'Something went wrong'), { status: r.status });
+  if (!r.ok) throw Object.assign(new Error(j.error || t('Something went wrong. Try again.')), { status: r.status });
   return j;
 }
 // ---------- talking back ----------
@@ -64,7 +66,8 @@ let readBack = true, ttsAwake = false, lastSpoken = '', keepUtter = null, audioC
 try { readBack = localStorage.getItem('v_readback') !== 'off'; } catch (e) { /* private mode */ }
 function pickVoice() {
   const vs = TTS ? TTS.getVoices() : [];
-  return vs.find((v) => v.lang === 'en-US' && v.localService) || vs.find((v) => v.lang === 'en-US') || vs.find((v) => /^en/i.test(v.lang)) || null;
+  const want = I18N.speech, base = want.slice(0, 2); // en-US, es-US, de-DE (Plautdietsch is read with a German voice)
+  return vs.find((v) => v.lang === want && v.localService) || vs.find((v) => v.lang === want) || vs.find((v) => v.lang.replace('_', '-').slice(0, 2).toLowerCase() === base && v.localService) || vs.find((v) => v.lang.slice(0, 2).toLowerCase() === base) || null;
 }
 function wakeVoice() { // call only from a tap
   if (!TTS || ttsAwake) return;
@@ -76,7 +79,7 @@ function speak(t, force) {
   try {
     TTS.cancel();
     const u = new SpeechSynthesisUtterance(t); const v = pickVoice(); if (v) u.voice = v;
-    u.lang = (v && v.lang) || 'en-US'; u.rate = 1; u.volume = 1;
+    u.lang = (v && v.lang) || I18N.speech; u.rate = 1; u.volume = 1;
     keepUtter = u; // Chrome drops an utterance that gets garbage-collected before it finishes
     setTimeout(() => { try { TTS.speak(u); } catch (e) { /* ignore */ } }, 60); // speaking right after cancel() is sometimes dropped
   } catch (e) { /* no voice */ }
@@ -96,46 +99,48 @@ function draw() {
   const vm = d.to_confirm.filter((j) => j.voice_move);
   const ci = d.called_in;
   document.getElementById('app').innerHTML = `
-    <div class="head"><div>${d.logo_url ? `<img src="${esc(d.logo_url)}" alt="">` : ''}<b>${esc(d.business_name)}</b></div><small>🎤 ${esc(d.name)}</small></div>
-    <button class="mic ${listening ? 'on' : ''}" id="mic" ${SR ? '' : 'disabled'}><span class="big">${listening ? '⏺' : '🎤'}</span>${listening ? 'Listening… tap when done' : 'Tap and talk'}</button>
-    <div class="hint">${SR ? 'Say: “New job for Tom Miller, rebuild the back deck, about 4800” · “Move 1024 to framing” · “Read me 1024” · “Add a note to that job…”' : 'This browser can’t listen. Use Chrome, or type below (the keyboard’s 🎙 key works too).'}</div>
-    ${lastHeard ? `<div class="heard"><small>I heard</small>${esc(lastHeard)}</div>` : ''}
+    <div class="head"><div>${d.logo_url ? `<img src="${esc(d.logo_url)}" alt="">` : ''}<b>${esc(d.business_name)}</b></div><small>🎤 ${esc(d.name)} ${I18N.picker()}</small></div>
+    <button class="mic ${listening ? 'on' : ''}" id="mic" ${SR ? '' : 'disabled'}><span class="big">${listening ? '⏺' : '🎤'}</span>${listening ? t('Listening… tap when done') : t('Tap and talk')}</button>
+    <div class="hint">${SR ? t('Say: “New job for Tom Miller, rebuild the back deck, about 4800” · “Move 1024 to framing” · “Read me 1024” · “Add a note to that job…”') : t('This browser can’t listen. Use Chrome, or type below (the keyboard’s 🎙 key works too).')}</div>
+    ${I18N.lang !== 'en' && !d.smart ? `<div class="hint" style="margin-top:6px">${t('Without the ✨ Claude add-on, answers come back in English. Use the simple commands in the tips.')}</div>` : ''}
+    ${lastHeard ? `<div class="heard"><small>${t('I heard')}</small>${esc(lastHeard)}</div>` : ''}
     ${lastReply ? `<div class="reply ${lastReply.bad ? 'bad' : ''}">${esc(lastReply.text)}</div>` : ''}
-    <div class="speakrow">${lastSpoken ? '<button class="again" id="again">🔁 Say it again</button>' : ''}<button class="rbtog ${readBack ? 'on' : ''}" id="rbTog">${TTS ? (readBack ? '🔊 Read back: on' : '🔇 Read back: off') : '🔇 This browser can’t talk'}</button></div>
-    <form class="type" id="typeForm"><input id="typed" placeholder="Or type it here" autocomplete="off" enterkeyhint="send"><button>Send</button></form>
-    <h2>Moved by you, waiting for your OK (${vm.length})</h2>
+    <div class="speakrow">${lastSpoken ? `<button class="again" id="again">${t('🔁 Say it again')}</button>` : ''}<button class="rbtog ${readBack ? 'on' : ''}" id="rbTog">${TTS ? (readBack ? t('🔊 Read back: on') : t('🔇 Read back: off')) : t('🔇 This browser can’t talk')}</button></div>
+    <form class="type" id="typeForm"><input id="typed" placeholder="${t('Or type it here')}" autocomplete="off" enterkeyhint="send"><button>${t('Send')}</button></form>
+    <h2>${t('Moved by you, waiting for your OK ({n})', { n: vm.length })}</h2>
     ${vm.map((j) => `<div class="card"><div class="n"><span>#${j.job_number}</span>${esc(j.name)}</div>
       <div class="m">${esc(j.voice_move.from_name)} → <b>${esc(j.voice_move.to_name)}</b>${j.customer_name ? ' · ' + esc(j.customer_name) : ''}</div>
       <div class="s">“${esc(j.voice_move.said)}”</div>
-      <div class="btns"><button class="yes" data-ok="${j.id}">✔ That's right</button><button class="no" data-undo="${j.id}">↩ Send back</button></div></div>`).join('')
-      || '<div class="muted" style="padding:0 4px">Nothing waiting. Jobs you move by voice show up here so you can confirm them once you’ve stopped.</div>'}
-    ${ci.length ? `<h2>Called in by you this week</h2>${ci.map((j) => `<div class="card ci ${j.called_in ? '' : 'ok'}"><div class="n"><span>#${j.job_number}</span>${esc(j.name)}</div>
-      <div class="m">${esc(j.customer_name || 'No customer yet')}${j.new_customer ? ' · new customer' : ''} · ${j.called_in ? 'waiting for the office to check' : '✔ on the board'}</div></div>`).join('')}` : ''}
-    <h2>Tips</h2><ul class="tips"><li>Say the <b>job number</b> to move a job: “move ten twenty four to framing” or “move 1024 next”.</li>
-      <li><b>Get back into a ticket:</b> “read me 1024”, “add a note to 1024, he wants cedar”. <b>“That job”</b> means the last one you talked about.</li>
-      <li>While a job is still in Called in you can fix it: “price on 1024 is 5200”, “phone for that job is 555 0101”, “address for 1024 is …”.</li>
-      <li>Moving back and closing jobs are done on the board, not by voice.</li>
-      <li>${d.smart ? '✨ Claude is on: say it any way you like.' : 'Start new jobs with “New job for…”, then the customer, then what it is.'}</li>
-      <li>Don’t look at the phone while driving. On iPhone, ask the office to set up “Hey Siri, job board”.</li></ul>`;
+      <div class="btns"><button class="yes" data-ok="${j.id}">${t("✔ That's right")}</button><button class="no" data-undo="${j.id}">${t('↩ Send back')}</button></div></div>`).join('')
+      || `<div class="muted" style="padding:0 4px">${t('Nothing waiting. Jobs you move by voice show up here so you can confirm them once you’ve stopped.')}</div>`}
+    ${ci.length ? `<h2>${t('Called in by you this week')}</h2>${ci.map((j) => `<div class="card ci ${j.called_in ? '' : 'ok'}"><div class="n"><span>#${j.job_number}</span>${esc(j.name)}</div>
+      <div class="m">${esc(j.customer_name || t('No customer yet'))}${j.new_customer ? ' · ' + t('new customer') : ''} · ${j.called_in ? t('waiting for the office to check') : t('✔ on the board')}</div></div>`).join('')}` : ''}
+    <h2>${t('Tips')}</h2><ul class="tips"><li>${t('Say the <b>job number</b> to move a job: “move ten twenty four to framing” or “move 1024 next”.')}</li>
+      <li>${t('<b>Get back into a ticket:</b> “read me 1024”, “add a note to 1024, he wants cedar”. <b>“That job”</b> means the last one you talked about.')}</li>
+      <li>${t('While a job is still in Called in you can fix it: “price on 1024 is 5200”, “phone for that job is 555 0101”, “address for 1024 is …”.')}</li>
+      <li>${t('Moving back and closing jobs are done on the board, not by voice.')}</li>
+      <li>${d.smart ? t('✨ Claude is on: say it any way you like.') : t('Start new jobs with “New job for…”, then the customer, then what it is.')}</li>
+      <li>${t('Don’t look at the phone while driving. On iPhone, ask the office to set up “Hey Siri, job board”.')}</li></ul>`;
+  I18N.wire(() => { if (TTS) TTS.cancel(); lastSpoken = ''; lastReply = null; draw(); call('/lang', { lang: I18N.lang }).catch(() => {}); });
 }
 async function send(text) {
   text = String(text || '').trim(); if (!text || busy) return;
-  busy = true; lastHeard = text; lastReply = { text: 'Working on it…' }; draw();
+  busy = true; lastHeard = text; lastReply = { text: t('Working on it…') }; draw();
   try {
-    const r = await call('', { text }); d = r.page;
+    const r = await call('', { text, lang: I18N.lang }); d = r.page;
     const bad = r.action === 'unknown' || r.action === 'ask';
     lastReply = { text: r.say, bad: bad || r.action === 'refused' };
     if (bad) beep(330, 220);
-    speak(bad ? `I heard: ${text}. ${r.say}` : r.say);
+    speak(bad ? `${t('I heard: {t}.', { t: text })} ${r.say}` : r.say);
   } catch (e) { lastReply = { text: e.message, bad: true }; beep(330, 220); speak(`${e.message}`); }
   busy = false; draw();
 }
 function startListening() {
   if (!SR || listening) return;
-  rec = new SR(); rec.lang = 'en-US'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
+  rec = new SR(); rec.lang = I18N.speech; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
   let finalText = '';
-  rec.onresult = (e) => { let t = ''; for (const r of e.results) t += r[0].transcript; finalText = t; lastHeard = t; const h = document.querySelector('.heard'); if (h) h.innerHTML = `<small>I heard</small>${esc(t)}`; else draw(); };
-  rec.onerror = (e) => { listening = false; lastReply = { text: e.error === 'not-allowed' ? 'The microphone is blocked. Allow it in the browser’s site settings.' : e.error === 'no-speech' ? 'I didn’t hear anything. Tap and try again.' : 'Couldn’t listen: ' + e.error, bad: true }; draw(); beep(330, 220); speak(lastReply.text); };
+  rec.onresult = (e) => { let t = ''; for (const r of e.results) t += r[0].transcript; finalText = t; lastHeard = t; const h = document.querySelector('.heard'); if (h) h.innerHTML = `<small>${I18N.t('I heard')}</small>${esc(t)}`; else draw(); };
+  rec.onerror = (e) => { listening = false; lastReply = { text: e.error === 'not-allowed' ? t('The microphone is blocked. Allow it in the browser’s site settings.') : e.error === 'no-speech' ? t('I didn’t hear anything. Tap and try again.') : t('Couldn’t listen: {e}', { e: e.error }), bad: true }; draw(); beep(330, 220); speak(lastReply.text); };
   rec.onend = () => { const was = listening; listening = false; draw(); if (was && finalText) send(finalText); };
   try { speechSynthesis && speechSynthesis.cancel(); } catch (e) { /* ignore */ }
   listening = true; lastReply = null; lastHeard = ''; draw(); beep(880, 140);
@@ -146,14 +151,14 @@ document.addEventListener('click', async (e) => {
   wakeVoice();
   if (b.id === 'mic') { if (listening) { rec.stop(); } else startListening(); return; }
   if (b.id === 'again') { speak(lastSpoken, true); return; }
-  if (b.id === 'rbTog') { readBack = !readBack; try { localStorage.setItem('v_readback', readBack ? 'on' : 'off'); } catch (er) { /* ignore */ } if (TTS) TTS.cancel(); if (readBack) speak('Read back is on.', true); draw(); return; }
+  if (b.id === 'rbTog') { readBack = !readBack; try { localStorage.setItem('v_readback', readBack ? 'on' : 'off'); } catch (er) { /* ignore */ } if (TTS) TTS.cancel(); if (readBack) speak(t('Read back is on.'), true); draw(); return; }
   if (b.dataset.ok || b.dataset.undo) {
     b.disabled = true;
     const card = d.to_confirm.find((x) => x.id === Number(b.dataset.ok || b.dataset.undo));
     try {
       d = await call(b.dataset.ok ? '/confirm' : '/undo', { job_id: Number(b.dataset.ok || b.dataset.undo) });
-      lastReply = { text: b.dataset.ok ? '✔ Confirmed.' : '↩ Sent back.' };
-      speak(card && card.voice_move ? (b.dataset.ok ? `Confirmed. Job ${card.job_number} stays in ${card.voice_move.to_name}.` : `Sent back. Job ${card.job_number} is back in ${card.voice_move.from_name}.`) : lastReply.text);
+      lastReply = { text: b.dataset.ok ? t('✔ Confirmed.') : t('↩ Sent back.') };
+      speak(card && card.voice_move ? (b.dataset.ok ? t('Confirmed. Job {n} stays in {p}.', { n: card.job_number, p: card.voice_move.to_name }) : t('Sent back. Job {n} is back in {p}.', { n: card.job_number, p: card.voice_move.from_name })) : lastReply.text);
     } catch (er) { lastReply = { text: er.message, bad: true }; speak(er.message); }
     draw();
   }
@@ -161,9 +166,9 @@ document.addEventListener('click', async (e) => {
 document.addEventListener('submit', (e) => { if (e.target.id === 'typeForm') { e.preventDefault(); wakeVoice(); const v = document.getElementById('typed').value; send(v); } });
 if (TTS && TTS.onvoiceschanged !== undefined) TTS.onvoiceschanged = () => {}; // makes Chrome load its voice list early
 async function load() {
-  try { d = await call(''); draw(); } catch (e) { document.getElementById('app').innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+  try { d = await call(''); if (d.lang !== I18N.lang) { call('/lang', { lang: I18N.lang }).catch(() => {}); d.lang = I18N.lang; } draw(); } catch (e) { document.getElementById('app').innerHTML = `<div class="err">${esc(e.message)}</div>`; }
 }
-if (!/^[0-9a-f]{32}$/.test(T)) document.getElementById('app').innerHTML = '<div class="err">This link isn’t complete. Ask the office to send it again.</div>';
+if (!/^[0-9a-f]{32}$/.test(T)) document.getElementById('app').innerHTML = `<div class="err">${t('This link isn’t complete. Ask the office to send it again.')}</div>`;
 else { load(); document.addEventListener('visibilitychange', () => { if (!document.hidden && !listening && !busy) load(); }); }
 </script>
 </body>
