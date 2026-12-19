@@ -30,7 +30,8 @@
   .qa { margin-top: 8px; padding: 10px 12px; background: #f6f6f3; border-radius: 8px; font-size: 14.5px; white-space: pre-wrap; }
   .qa b { display: block; margin-bottom: 4px; }
   .bar { max-width: 720px; margin: 0 auto 10px; display: flex; justify-content: flex-end; align-items: center; gap: 10px; }
-  .bar button { background: #1d1d1b; color: #fff; border: 0; border-radius: 8px; padding: 10px 16px; font-size: 15px; font-weight: 700; cursor: pointer; }
+  .bar .i18n-pill { background: #fff; margin-right: auto; }
+  .bar > button { background: #1d1d1b; color: #fff; border: 0; border-radius: 8px; padding: 10px 16px; font-size: 15px; font-weight: 700; cursor: pointer; }
   .parts .box { display: inline-block; width: 18px; height: 18px; border: 2px solid #777; border-radius: 4px; vertical-align: middle; }
   .parts tr.got td { color: #999; text-decoration: line-through; } .parts tr.got .box { background: #1f8f4e; border-color: #1f8f4e; }
   .foot { text-align: center; color: #888; font-size: 13px; margin-top: 22px; }
@@ -96,23 +97,6 @@ async function postJson(url, body) {
 const pList = (list) => (list && list.length ? `<div style="margin-top:12px;font-size:14px"><b>${list.length === 1 ? tt('You sent 1 photo:') : tt('You sent {n} photos:', { n: list.length })}</b>
   <div class="pgrid">${list.map((f) => `<a href="/api/public/crew/${t}/photos/${f.id}" target="_blank" rel="noopener" title="${esc(f.caption || '')}"><img src="/api/public/crew/${t}/photos/${f.id}" alt="" loading="lazy"></a>`).join('')}</div></div>` : '');
 const sendN = (n) => (n === 1 ? tt('Send 1 photo') : tt('Send {n} photos', { n }));
-// ---------- 🌐 Translate (needs the ✨ Claude add-on) ----------
-// Each button sits right after the text it translates (.trx). Tap: show it in the phone's language; tap again: the original.
-function translateButtons() {
-  document.getElementById('out').addEventListener('click', async (e) => {
-    const b = e.target.closest('.tr-btn'); if (!b) return;
-    const box = b.previousElementSibling; if (!box || !box.classList.contains('trx')) return;
-    if (box.dataset.orig != null) { box.innerHTML = box.dataset.orig; delete box.dataset.orig; b.textContent = tt('🌐 Translate'); return; }
-    b.disabled = true; b.textContent = tt('Translating…');
-    try {
-      const r = await postJson(`/api/public/crew/${t}/translate`, { text: b.dataset.tr, to: I18N.lang });
-      box.dataset.orig = box.innerHTML; box.innerHTML = esc(r.text).replace(/\n/g, '<br>');
-      b.textContent = tt('Show original');
-    } catch (x) { b.textContent = tt('🌐 Translate'); alertBox(b, x.message || tt("Couldn't translate right now.")); }
-    b.disabled = false;
-  });
-}
-function alertBox(b, msg) { const n = document.createElement('span'); n.className = 'tr-note'; n.textContent = msg; b.after(n); setTimeout(() => n.remove(), 5000); }
 // ---------- equipment checks ----------
 const FN = { daily: tt('Daily'), weekly: tt('Weekly'), monthly: tt('Monthly') };
 const EIC = { done: '✅', due: '🟡', overdue: '🔴' };
@@ -248,23 +232,20 @@ function receipts(p) {
 }
 (async () => {
   let p;
-  let canTr = false;
   try { const r = await fetch('/api/public/crew/' + encodeURIComponent(t)); if (!r.ok) throw new Error(); p = await r.json(); }
   catch (e) { document.getElementById('out').innerHTML = `<div class="err"><h2>${tt("This link isn't working")}</h2><p>${tt('Ask the office to send you a new one.')}</p></div>`; return; }
-  try { canTr = !!(await (await fetch(`/api/public/crew/${t}/translate`)).json()).on; } catch (e) { /* no 🌐 */ }
   document.title = `${tt('Job #{n}', { n: p.job_number })} · ${p.name}`;
-  const tr = (txt) => (canTr && txt ? `<button type="button" class="tr-btn" data-tr="${esc(txt)}">${tt('🌐 Translate')}</button>` : ''); // 🌐 next to text the office typed
   const map = p.job_address ? `https://maps.google.com/?q=${encodeURIComponent(p.job_address)}` : '';
   const photos = p.files.filter((f) => f.kind === 'photo'), pdfs = p.files.filter((f) => f.kind === 'pdf');
   document.getElementById('out').innerHTML = `<div class="doc">
     <div class="head"><div class="biz">${p.logo_url ? `<img src="${esc(p.logo_url)}" alt="">` : ''}<b>${esc(p.business_name)}</b>${p.location_phone ? `<div>${tt('Office:')} <a href="tel:${esc(p.location_phone)}">${esc(p.location_phone)}</a></div>` : ''}</div>
       <div class="for"><h1>${tt('Job #{n}', { n: p.job_number })}</h1><div>${tt('For')} <b>${esc(p.crew_trade)}${p.crew_name ? ' · ' + esc(p.crew_name) : ''}</b></div>${p.crew_phase ? `<div>${tt('Phase:')} ${esc(p.crew_phase)}</div>` : ''}</div></div>
-    <div class="job"><span class="trx"><b>${esc(p.name)}</b>${p.description ? ' — ' + esc(p.description) : ''}</span>${tr(p.name + (p.description ? ' — ' + p.description : ''))}
+    <div class="job"><b data-tx="${esc(p.name)}">${esc(p.name)}</b>${p.description ? ` — <span data-tx="${esc(p.description)}">${esc(p.description)}</span>` : ''}
       ${p.customer_name ? `<br>${tt('Customer:')} ${esc(p.customer_name)}` : ''}
       ${p.job_address ? `<br>${tt('Job site:')} <a href="${map}" target="_blank" rel="noopener">${esc(p.job_address)} 📍</a>` : ''}
       ${p.start_date ? `<br>${tt('Start:')} ${new Date(String(p.start_date).slice(0, 10) + 'T12:00').toLocaleDateString(I18N.locale, { weekday: 'short', month: 'short', day: 'numeric' })}` : ''}
-      ${p.crew_scope ? `<br>${tt('Your part:')} <span class="trx">${esc(p.crew_scope)}</span>${tr(p.crew_scope)}` : ''}</div>
-    ${p.note ? `<div class="note ${p.important ? 'imp' : ''}">${p.important ? `<span class="tag">${tt('⚠ IMPORTANT')}</span>` : ''}<span class="trx">${esc(p.note)}</span>${tr(p.note)}</div>` : ''}
+      ${p.crew_scope ? `<br>${tt('Your part:')} <span data-tx="${esc(p.crew_scope)}">${esc(p.crew_scope)}</span>` : ''}</div>
+    ${p.note ? `<div class="note ${p.important ? 'imp' : ''}">${p.important ? `<span class="tag">${tt('⚠ IMPORTANT')}</span>` : ''}<span data-tx="${esc(p.note)}">${esc(p.note)}</span></div>` : ''}
     ${p.files.length ? `<h3>${esc(tt('Plans, PDFs & pictures ({n})', { n: p.files.length }))}</h3><div class="files">${pdfs.concat(photos).map((f) => `<a href="${fileUrl(f)}" target="_blank" rel="noopener">${f.kind === 'photo' ? `<img src="${fileUrl(f)}" alt="" loading="lazy">` : '<div class="pdf">📄</div>'}<span>${esc(f.name)}</span></a>`).join('')}</div>
       ${pdfs.length ? `<div class="printphotos"><div style="font-size:13px;color:#555">${tt('PDFs (open the link to view):')} ${pdfs.map((f) => esc(f.name)).join(', ')}</div></div>` : ''}
       <div class="printphotos">${photos.map((f) => `<img src="${fileUrl(f)}" alt="">`).join('')}</div>` : ''}
@@ -274,7 +255,7 @@ function receipts(p) {
       ${p.materials.map((m) => `<tr><td>${esc(m.name)}</td><td class="q">${m.qty}</td></tr>`).join('')}</tbody></table>` : ''}
     ${p.estimates.map((e) => `<h3>${tt('Material estimate: {name}', { name: esc(e.name) })}</h3>${e.summary ? `<div class="muted" style="color:#555;font-size:14px;margin-bottom:6px">${esc(e.summary)}</div>` : ''}
       <table><thead><tr><th>${tt('Item')}</th><th style="text-align:right">${tt('Qty')}</th></tr></thead><tbody>${e.materials.map((m) => `<tr><td>${esc(m.name)}${m.notes ? `<small>${esc(m.notes)}</small>` : ''}</td><td class="q">${esc(m.qty)} ${esc(m.unit || '')}</td></tr>`).join('')}</tbody></table>`).join('')}
-    ${p.answers.map((a) => `<h3>${tt('Notes: {name}', { name: esc(a.name) })}</h3>${a.thread.map((x) => `<div class="qa"><span class="trx"><b>${esc(x.q)}</b>${esc(x.a)}</span>${tr(x.a)}</div>`).join('')}`).join('')}
+    ${p.answers.map((a) => `<h3>${tt('Notes: {name}', { name: esc(a.name) })}</h3>${a.thread.map((x) => `<div class="qa"><b data-tx="${esc(x.q)}">${esc(x.q)}</b><span data-tx="${esc(x.a)}">${esc(x.a)}</span></div>`).join('')}`).join('')}
     ${p.equip_on ? `<div class="rcpt" id="ebox"><h3>${tt('🔧 Equipment checks')}</h3><div id="eList"></div></div>` : ''}
     ${p.photos_on ? `<div class="rcpt" id="pbox"><h3>${tt('📷 Progress photos')}</h3>
       <div style="font-size:14px;color:#555">${tt('Show the office how the job is going. Snap a few photos and add a short note.')}</div>
@@ -290,8 +271,8 @@ function receipts(p) {
   </div>`;
   const bar = document.getElementById('bar');
   bar.innerHTML = `${I18N.picker()}<button onclick="print()">${tt('🖨 Print / save as PDF')}</button>`; bar.hidden = false;
-  I18N.wire(); // picking a language reloads the page in it
-  translateButtons();
+  I18N.wire(); // tapping 🌐 reloads the page in the other language
+  I18N.translatePage(document.getElementById('out'), `/api/public/crew/${t}/translate`); // job text too, with ✨ Claude
   receipts(p);
   progressPhotos(p);
   equipChecks(p);
