@@ -863,6 +863,15 @@ ALTER TABLE voice_links ADD COLUMN IF NOT EXISTS last_job_id INT REFERENCES jobs
 -- v1.33: the board's 🎤 Talk button uses a hidden voice link per logged-in person (user_id), for "that job" and the voice log.
 ALTER TABLE voice_links ADD COLUMN IF NOT EXISTS user_id INT REFERENCES users(id) ON DELETE CASCADE;
 CREATE UNIQUE INDEX IF NOT EXISTS voice_links_user ON voice_links(business_id, user_id) WHERE user_id IS NOT NULL;
+-- v1.34: languages. Each voice link remembers the language it talks in (en, es, de, pdt), so Siri answers in it too.
+ALTER TABLE voice_links ADD COLUMN IF NOT EXISTS lang TEXT NOT NULL DEFAULT 'en';
+-- v1.34: 🌐 Translate keeps each translation so the same note is only translated (and paid for) once.
+CREATE TABLE IF NOT EXISTS translations (
+  key TEXT PRIMARY KEY,
+  lang TEXT NOT NULL,
+  out_text TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 `;
 
 async function init() {
