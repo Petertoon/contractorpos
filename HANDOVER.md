@@ -1,8 +1,8 @@
-[HANDOVER (20).md](https://github.com/user-attachments/files/36579404/HANDOVER.20.md)
+[HANDOVER (22).md](https://github.com/user-attachments/files/36589323/HANDOVER.22.md)
 [HANDOVER (100).md](https://github.com/user-attachments/files/35694185/HANDOVER.100.md)
 # ContractorPOS — Build Handover
 
-Last updated: 2026-12-18 · Current version: **ContractorPOS v1.34.1**
+Last updated: 2026-12-18 · Current version: **ContractorPOS v1.34.2**
 
 **ContractorPOS is a separate product from MultiPOS** (the store POS): its own GitHub repo, Render web service and database.
 Changes to one never affect the other. It started as a copy of MultiPOS v1.10, so sections 1–9 describe that shared foundation
@@ -522,3 +522,9 @@ Same rules, numbers and wording as MultiPOS v1.15 (SECURITY-HANDOVER.md). Code i
 - The per-note 🌐 buttons on the crew link are gone (the page button does it all). The job ticket on the board keeps its 🌐 Translate next to the description and 📝 notes (into English, for the office).
 - Tests: `tests/cv_lang_ui.py` (22 checks), `tests/cv_lang_api.py` (11 with Claude).
 
+## 47. The whole job board in Spanish, German, Plautdietsch (ContractorPOS v1.34.2)
+- **The job board in Spanish, German or Plautdietsch.** The 🌐 pill is in the board header too (next to the clock): one tap switches the whole board; ▾ picks Deutsch / Plautdietsch. Each computer or phone remembers its choice (same setting as the crew pages).
+  - **The board's own words** (header, cards, column headers, ticket, every dialog, pop-up question and message, ~750 phrases) are in **`public/i18n-board.js`**, one line per phrase: `English | Español | Deutsch | Plautdietsch`, with `{a}` for numbers or names. A swapper (`I18N_BOARD.start()`) changes them on screen now and on every redraw (MutationObserver), plus `confirm()` / `alert()` / `prompt()` texts. What people type and customer names are never touched. Words not in the list stay English — add a line to fix one. `tests/board_diff.py` shows the board in English and another language and lists what didn't change.
+  - **Job text** (job names, descriptions, column/phase names, status-button names, the whole history) is marked `data-tx` and translated by Claude in one request (`GET/POST /api/translate {texts:[…], to}`, up to 150; daily limit now 1500 per business). Saved, so it's only paid for once. Without the ✨ Claude add-on only the board's own words change.
+  - Dates and times follow the language. In English nothing changes (the 🌐 Translate link next to a note still turns it into English).
+- Tests: `tests/cv_lang_ui.py` (32 checks).
