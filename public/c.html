@@ -29,7 +29,7 @@
   .files a span { display: block; padding: 6px 8px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .qa { margin-top: 8px; padding: 10px 12px; background: #f6f6f3; border-radius: 8px; font-size: 14.5px; white-space: pre-wrap; }
   .qa b { display: block; margin-bottom: 4px; }
-  .bar { max-width: 720px; margin: 0 auto 10px; display: flex; justify-content: flex-end; }
+  .bar { max-width: 720px; margin: 0 auto 10px; display: flex; justify-content: flex-end; align-items: center; gap: 10px; }
   .bar button { background: #1d1d1b; color: #fff; border: 0; border-radius: 8px; padding: 10px 16px; font-size: 15px; font-weight: 700; cursor: pointer; }
   .parts .box { display: inline-block; width: 18px; height: 18px; border: 2px solid #777; border-radius: 4px; vertical-align: middle; }
   .parts tr.got td { color: #999; text-decoration: line-through; } .parts tr.got .box { background: #1f8f4e; border-color: #1f8f4e; }
@@ -76,49 +76,69 @@
 </style>
 </head>
 <body>
-<div class="bar" id="bar" hidden><button onclick="print()">🖨 Print / save as PDF</button></div>
+<div class="bar" id="bar" hidden></div>
 <div id="out"></div>
+<script src="/i18n.js"></script>
 <script src="/receipt-kit.js"></script>
 <script>
+const tt = I18N.t; // the program's own words in the crew's language (job text stays as typed)
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const t = location.hash.slice(1);
 const fileUrl = (f) => `/api/public/crew/${t}/files/${f.id}`;
-const money = (c) => '$' + (c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const rList = (list) => (list && list.length ? `<div style="margin-top:10px;font-size:14px"><b>You sent:</b>${list.map((k) => `<div class="rrow"><span>${esc(k.vendor || 'Receipt')}${k.spent_on ? ' · ' + new Date(k.spent_on + 'T12:00').toLocaleDateString([], { month: 'short', day: 'numeric' }) : ''}</span><b>${money(k.amount_cents)}</b></div>`).join('')}</div>` : '');
+const money = (c) => '$' + (c / 100).toLocaleString(I18N.locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const rList = (list) => (list && list.length ? `<div style="margin-top:10px;font-size:14px"><b>${tt('You sent:')}</b>${list.map((k) => `<div class="rrow"><span>${esc(k.vendor || tt('Receipt'))}${k.spent_on ? ' · ' + new Date(k.spent_on + 'T12:00').toLocaleDateString(I18N.locale, { month: 'short', day: 'numeric' }) : ''}</span><b>${money(k.amount_cents)}</b></div>`).join('')}</div>` : '');
 async function postJson(url, body) {
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || 'Something went wrong. Try again.');
+  if (!r.ok) throw new Error(j.error || tt('Something went wrong. Try again.'));
   return j;
 }
-const pList = (list) => (list && list.length ? `<div style="margin-top:12px;font-size:14px"><b>You sent ${list.length} photo${list.length === 1 ? '' : 's'}:</b>
+const pList = (list) => (list && list.length ? `<div style="margin-top:12px;font-size:14px"><b>${list.length === 1 ? tt('You sent 1 photo:') : tt('You sent {n} photos:', { n: list.length })}</b>
   <div class="pgrid">${list.map((f) => `<a href="/api/public/crew/${t}/photos/${f.id}" target="_blank" rel="noopener" title="${esc(f.caption || '')}"><img src="/api/public/crew/${t}/photos/${f.id}" alt="" loading="lazy"></a>`).join('')}</div></div>` : '');
+const sendN = (n) => (n === 1 ? tt('Send 1 photo') : tt('Send {n} photos', { n }));
+// ---------- 🌐 Translate (needs the ✨ Claude add-on) ----------
+// Each button sits right after the text it translates (.trx). Tap: show it in the phone's language; tap again: the original.
+function translateButtons() {
+  document.getElementById('out').addEventListener('click', async (e) => {
+    const b = e.target.closest('.tr-btn'); if (!b) return;
+    const box = b.previousElementSibling; if (!box || !box.classList.contains('trx')) return;
+    if (box.dataset.orig != null) { box.innerHTML = box.dataset.orig; delete box.dataset.orig; b.textContent = tt('🌐 Translate'); return; }
+    b.disabled = true; b.textContent = tt('Translating…');
+    try {
+      const r = await postJson(`/api/public/crew/${t}/translate`, { text: b.dataset.tr, to: I18N.lang });
+      box.dataset.orig = box.innerHTML; box.innerHTML = esc(r.text).replace(/\n/g, '<br>');
+      b.textContent = tt('Show original');
+    } catch (x) { b.textContent = tt('🌐 Translate'); alertBox(b, x.message || tt("Couldn't translate right now.")); }
+    b.disabled = false;
+  });
+}
+function alertBox(b, msg) { const n = document.createElement('span'); n.className = 'tr-note'; n.textContent = msg; b.after(n); setTimeout(() => n.remove(), 5000); }
 // ---------- equipment checks ----------
-const FN = { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly' };
+const FN = { daily: tt('Daily'), weekly: tt('Weekly'), monthly: tt('Monthly') };
 const EIC = { done: '✅', due: '🟡', overdue: '🔴' };
 let eqData = [];
 function eqDraw() {
   const box = document.getElementById('eList'); if (!box) return;
   box.innerHTML = eqData.length ? eqData.map((m) => `<div class="eq ${m.status}" data-eq="${m.id}">
       <div class="eqh"><b>${esc(m.name)}${m.unit_no ? ' #' + esc(m.unit_no) : ''}</b>${m.meter_type !== 'none' ? `<span>${Number(m.meter).toLocaleString()} ${m.meter_type}</span>` : ''}</div>
-      ${m.status === 'down' ? `<div class="eqwarn down">⛔ DOWN, do not use${m.status_note ? ': ' + esc(m.status_note) : ''}</div>` : m.status === 'attention' ? `<div class="eqwarn">⚠ The office knows about a problem${m.status_note ? ': ' + esc(m.status_note) : ''}</div>` : ''}
-      ${m.services.map((s) => `<div class="eqwarn">🛢 ${esc(s.name)} ${s.state === 'due' ? 'is DUE' : 'coming up'} at ${Number(s.next).toLocaleString()} ${m.meter_type}</div>`).join('')}
-      <div class="eqbtns">${['daily', 'weekly', 'monthly'].filter((f) => m.lists[f].items.length).map((f) => `<button type="button" class="eqb ${m.lists[f].state}" data-freq="${f}">${EIC[m.lists[f].state]} ${FN[f]}${m.lists[f].state === 'done' ? ' done' : ' check'}</button>`).join('') || '<span style="color:#777">No checklists set up yet.</span>'}</div>
-      <div class="eqform"></div></div>`).join('') : '<div style="color:#777">No equipment is assigned to your crew on this job.</div>';
+      ${m.status === 'down' ? `<div class="eqwarn down">${tt('⛔ DOWN, do not use')}${m.status_note ? ': ' + esc(m.status_note) : ''}</div>` : m.status === 'attention' ? `<div class="eqwarn">${tt('⚠ The office knows about a problem')}${m.status_note ? ': ' + esc(m.status_note) : ''}</div>` : ''}
+      ${m.services.map((s) => `<div class="eqwarn">${tt(s.state === 'due' ? '🛢 {name} is DUE at {n}' : '🛢 {name} coming up at {n}', { name: esc(s.name), n: Number(s.next).toLocaleString() + ' ' + m.meter_type })}</div>`).join('')}
+      <div class="eqbtns">${['daily', 'weekly', 'monthly'].filter((f) => m.lists[f].items.length).map((f) => `<button type="button" class="eqb ${m.lists[f].state}" data-freq="${f}">${EIC[m.lists[f].state]} ${tt(m.lists[f].state === 'done' ? '{f} done' : '{f} check', { f: FN[f] })}</button>`).join('') || `<span style="color:#777">${tt('No checklists set up yet.')}</span>`}</div>
+      <div class="eqform"></div></div>`).join('') : `<div style="color:#777">${tt('No equipment is assigned to your crew on this job.')}</div>`;
 }
 function eqForm(card, m, freq) {
   const items = m.lists[freq].items, form = card.querySelector('.eqform');
   $$all(card, '.eqb').forEach((b) => b.classList.toggle('sel', b.dataset.freq === freq));
   form.innerHTML = `<div class="eqlist">${items.map((it) => `<div class="eqi" data-item="${it.id}"><div class="eqt">${esc(it.text)}</div>
-      <div class="eqyn"><button type="button" data-ok="1">✅ OK</button><button type="button" data-ok="0">❌ Problem</button></div>
-      <input class="eqnote" placeholder="What's wrong?" maxlength="300" hidden></div>`).join('')}</div>
-    <button type="button" class="rbtn2 eqall" style="width:100%;margin-top:8px">✅ Mark everything OK</button>
-    ${m.meter_type !== 'none' ? `<label>${m.meter_type === 'hours' ? 'Hour meter' : 'Odometer'} reading now</label><input class="eqmeter" inputmode="numeric" placeholder="${Number(m.meter).toLocaleString()} or more">` : ''}
-    <label>Note (optional)</label><input class="eqn" maxlength="500" placeholder="Anything the office should know">
+      <div class="eqyn"><button type="button" data-ok="1">✅ OK</button><button type="button" data-ok="0">${tt('❌ Problem')}</button></div>
+      <input class="eqnote" placeholder="${tt("What's wrong?")}" maxlength="300" hidden></div>`).join('')}</div>
+    <button type="button" class="rbtn2 eqall" style="width:100%;margin-top:8px">${tt('✅ Mark everything OK')}</button>
+    ${m.meter_type !== 'none' ? `<label>${tt(m.meter_type === 'hours' ? 'Hour meter reading now' : 'Odometer reading now')}</label><input class="eqmeter" inputmode="numeric" placeholder="${tt('{n} or more', { n: Number(m.meter).toLocaleString() })}">` : ''}
+    <label>${tt('Note (optional)')}</label><input class="eqn" maxlength="500" placeholder="${tt('Anything the office should know')}">
     <input type="file" class="eqfile" accept="image/*" capture="environment" hidden>
-    <button type="button" class="rbtn2 eqph" style="width:100%;margin-top:8px">📷 Add a photo (optional)</button><div class="eqprev"></div>
+    <button type="button" class="rbtn2 eqph" style="width:100%;margin-top:8px">${tt('📷 Add a photo (optional)')}</button><div class="eqprev"></div>
     <div class="rerr eqerr"></div>
-    <div style="display:flex;gap:8px;margin-top:8px"><button type="button" class="rbtn2 eqcancel">Cancel</button><button type="button" class="rbtn eqsend" style="margin:0">Send ${FN[freq].toLowerCase()} check</button></div>`;
+    <div style="display:flex;gap:8px;margin-top:8px"><button type="button" class="rbtn2 eqcancel">${tt('Cancel')}</button><button type="button" class="rbtn eqsend" style="margin:0">${tt('Send {f} check', { f: FN[freq].toLowerCase() })}</button></div>`;
   let photo = null;
   form.onclick = async (e) => {
     const yn = e.target.closest('[data-ok]');
@@ -134,18 +154,18 @@ function eqForm(card, m, freq) {
     const send = e.target.closest('.eqsend'); if (!send) return;
     const err = form.querySelector('.eqerr'); err.textContent = '';
     const results = $$all(form, '.eqi').map((row) => ({ item_id: Number(row.dataset.item), ok: row.dataset.ans === '1' ? true : row.dataset.ans === '0' ? false : null, note: row.querySelector('.eqnote').value.trim() }));
-    if (results.some((x) => x.ok === null)) { err.textContent = 'Answer every item: ✅ OK or ❌ Problem.'; return; }
-    if (results.some((x) => x.ok === false && x.note.length < 2)) { err.textContent = 'Say what is wrong for each ❌.'; return; }
+    if (results.some((x) => x.ok === null)) { err.textContent = tt('Answer every item: ✅ OK or ❌ Problem.'); return; }
+    if (results.some((x) => x.ok === false && x.note.length < 2)) { err.textContent = tt('Say what is wrong for each ❌.'); return; }
     const meterEl = form.querySelector('.eqmeter');
-    if (meterEl && !meterEl.value.trim()) { err.textContent = 'Type the reading.'; meterEl.focus(); return; }
-    send.disabled = true; send.textContent = 'Sending…';
+    if (meterEl && !meterEl.value.trim()) { err.textContent = tt('Type the reading.'); meterEl.focus(); return; }
+    send.disabled = true; send.textContent = tt('Sending…');
     try {
       const r = await postJson(`/api/public/crew/${t}/equipment/${m.id}/check`, { freq, results, meter: meterEl ? meterEl.value.replace(/[^\d]/g, '') : null, note: form.querySelector('.eqn').value.trim(), photo });
       const fresh = await (await fetch('/api/public/crew/' + encodeURIComponent(t))).json();
       eqData = fresh.equipment || []; eqDraw();
       const c2 = document.querySelector(`[data-eq="${m.id}"] .eqform`);
-      if (c2) c2.innerHTML = `<div class="rok">${r.problems ? `⚠ Sent. The office was told about ${r.problems} problem${r.problems === 1 ? '' : 's'}.` : '✅ Sent. All OK, thanks!'}</div>`;
-    } catch (x) { err.textContent = x.message; send.disabled = false; send.textContent = `Send ${FN[freq].toLowerCase()} check`; }
+      if (c2) c2.innerHTML = `<div class="rok">${r.problems ? (r.problems === 1 ? tt('⚠ Sent. The office was told about 1 problem.') : tt('⚠ Sent. The office was told about {n} problems.', { n: r.problems })) : tt('✅ Sent. All OK, thanks!')}</div>`;
+    } catch (x) { err.textContent = x.message; send.disabled = false; send.textContent = tt('Send {f} check', { f: FN[freq].toLowerCase() }); }
   };
   form.querySelector('.eqfile').onchange = async (e) => {
     const f = e.target.files[0]; e.target.value = ''; if (!f) return;
@@ -169,9 +189,9 @@ function progressPhotos(p) {
     const box = document.getElementById('pQueue');
     if (!queue.length) { box.innerHTML = ''; return; }
     box.innerHTML = `<div class="pgrid">${queue.map((q, i) => `<div class="pq"><img src="${q}" alt=""><button type="button" data-rm="${i}" aria-label="Remove">×</button></div>`).join('')}</div>
-      <label>What does this show? (optional)</label><input id="pCap" maxlength="200" placeholder="Rough-in done on the east wall…">
+      <label>${tt('What does this show? (optional)')}</label><input id="pCap" maxlength="200" placeholder="${tt('Rough-in done on the east wall…')}">
       <div class="rerr" id="pErr"></div>
-      <div style="display:flex;gap:8px;margin-top:8px"><button type="button" class="rbtn2" id="pClear">Cancel</button><button type="button" class="rbtn" id="pSend" style="margin:0">Send ${queue.length} photo${queue.length === 1 ? '' : 's'}</button></div>`;
+      <div style="display:flex;gap:8px;margin-top:8px"><button type="button" class="rbtn2" id="pClear">${tt('Cancel')}</button><button type="button" class="rbtn" id="pSend" style="margin:0">${sendN(queue.length)}</button></div>`;
     box.onclick = (e) => { const b = e.target.closest('[data-rm]'); if (b) { queue.splice(Number(b.dataset.rm), 1); draw(); } };
     document.getElementById('pClear').onclick = () => { queue = []; draw(); };
     document.getElementById('pSend').onclick = async (e) => {
@@ -180,14 +200,14 @@ function progressPhotos(p) {
       try {
         const total = queue.length;
         for (let i = 0; i < total; i++) {
-          btn.textContent = `Sending ${i + 1} of ${total}…`;
+          btn.textContent = tt('Sending {i} of {n}…', { i: i + 1, n: total });
           await postJson(`/api/public/crew/${t}/photos`, { photo: queue[0], caption, first: i === 0, count: total });
           queue.shift();
         }
         const fresh = await (await fetch('/api/public/crew/' + encodeURIComponent(t))).json();
-        document.getElementById('pList').innerHTML = `<div class="rok">✅ Sent ${total} photo${total === 1 ? '' : 's'}. Thanks!</div>` + pList(fresh.my_photos);
+        document.getElementById('pList').innerHTML = `<div class="rok">${total === 1 ? tt('✅ Sent 1 photo. Thanks!') : tt('✅ Sent {n} photos. Thanks!', { n: total })}</div>` + pList(fresh.my_photos);
         draw();
-      } catch (x) { err.textContent = x.message + (queue.length ? ' The photos still here were not sent; tap Send to try again.' : ''); btn.disabled = false; btn.textContent = `Send ${queue.length} photo${queue.length === 1 ? '' : 's'}`; }
+      } catch (x) { err.textContent = x.message + (queue.length ? tt(' The photos still here were not sent; tap Send to try again.') : ''); btn.disabled = false; btn.textContent = sendN(queue.length); }
     };
   };
   const add = async (fileList) => {
@@ -206,66 +226,72 @@ function receipts(p) {
   add.onclick = () => {
     add.hidden = true;
     const box = document.getElementById('rForm');
-    box.innerHTML = ReceiptKit.formHtml() + '<div class="rerr" id="rErr"></div><div style="display:flex;gap:8px;margin-top:10px"><button type="button" class="rbtn2" id="rCancel">Cancel</button><button type="button" class="rbtn" id="rSave" style="margin:0">Send receipt</button></div>';
+    box.innerHTML = ReceiptKit.formHtml() + '<div class="rerr" id="rErr"></div><div style="display:flex;gap:8px;margin-top:10px"><button type="button" class="rbtn2" id="rCancel">' + tt('Cancel') + '</button><button type="button" class="rbtn" id="rSave" style="margin:0">' + tt('Send receipt') + '</button></div>';
     const kit = ReceiptKit.wire(box, { readUrl: `/api/public/crew/${t}/receipts/read`, canRead: p.receipt_read, postJson });
     box.querySelector('.rk-snap').click();
     document.getElementById('rCancel').onclick = () => { box.innerHTML = ''; add.hidden = false; };
     document.getElementById('rSave').onclick = async (e) => {
       const err = document.getElementById('rErr'); err.textContent = '';
       try {
-        if (kit.busy) throw new Error('One moment, still reading the picture');
+        if (kit.busy) throw new Error(tt('One moment, still reading the picture'));
         const v = kit.values();
-        if (!v.photo) throw new Error('Take a picture of the receipt first');
-        e.target.disabled = true; e.target.textContent = 'Sending…';
+        if (!v.photo) throw new Error(tt('Take a picture of the receipt first'));
+        e.target.disabled = true; e.target.textContent = tt('Sending…');
         await postJson(`/api/public/crew/${t}/receipts`, v);
         const fresh = await (await fetch('/api/public/crew/' + encodeURIComponent(t))).json();
-        box.innerHTML = `<div class="rok">✅ Sent ${money(v.amount_cents)}${v.vendor ? ' · ' + esc(v.vendor) : ''}. Thanks!</div>`;
+        box.innerHTML = `<div class="rok">${tt('✅ Sent {amt}. Thanks!', { amt: money(v.amount_cents) + (v.vendor ? ' · ' + esc(v.vendor) : '') })}</div>`;
         document.getElementById('rList').innerHTML = rList(fresh.my_receipts);
-        add.hidden = false; add.textContent = '📸 Add another receipt';
-      } catch (x) { err.textContent = x.message; e.target.disabled = false; e.target.textContent = 'Send receipt'; }
+        add.hidden = false; add.textContent = tt('📸 Add another receipt');
+      } catch (x) { err.textContent = x.message; e.target.disabled = false; e.target.textContent = tt('Send receipt'); }
     };
   };
 }
 (async () => {
   let p;
+  let canTr = false;
   try { const r = await fetch('/api/public/crew/' + encodeURIComponent(t)); if (!r.ok) throw new Error(); p = await r.json(); }
-  catch (e) { document.getElementById('out').innerHTML = '<div class="err"><h2>This link isn\'t working</h2><p>Ask the office to send you a new one.</p></div>'; return; }
-  document.title = `Job #${p.job_number} · ${p.name}`;
+  catch (e) { document.getElementById('out').innerHTML = `<div class="err"><h2>${tt("This link isn't working")}</h2><p>${tt('Ask the office to send you a new one.')}</p></div>`; return; }
+  try { canTr = !!(await (await fetch(`/api/public/crew/${t}/translate`)).json()).on; } catch (e) { /* no 🌐 */ }
+  document.title = `${tt('Job #{n}', { n: p.job_number })} · ${p.name}`;
+  const tr = (txt) => (canTr && txt ? `<button type="button" class="tr-btn" data-tr="${esc(txt)}">${tt('🌐 Translate')}</button>` : ''); // 🌐 next to text the office typed
   const map = p.job_address ? `https://maps.google.com/?q=${encodeURIComponent(p.job_address)}` : '';
   const photos = p.files.filter((f) => f.kind === 'photo'), pdfs = p.files.filter((f) => f.kind === 'pdf');
   document.getElementById('out').innerHTML = `<div class="doc">
-    <div class="head"><div class="biz">${p.logo_url ? `<img src="${esc(p.logo_url)}" alt="">` : ''}<b>${esc(p.business_name)}</b>${p.location_phone ? `<div>Office: <a href="tel:${esc(p.location_phone)}">${esc(p.location_phone)}</a></div>` : ''}</div>
-      <div class="for"><h1>Job #${p.job_number}</h1><div>For <b>${esc(p.crew_trade)}${p.crew_name ? ' · ' + esc(p.crew_name) : ''}</b></div>${p.crew_phase ? `<div>Phase: ${esc(p.crew_phase)}</div>` : ''}</div></div>
-    <div class="job"><b>${esc(p.name)}</b>${p.description ? ' — ' + esc(p.description) : ''}
-      ${p.customer_name ? `<br>Customer: ${esc(p.customer_name)}` : ''}
-      ${p.job_address ? `<br>Job site: <a href="${map}" target="_blank" rel="noopener">${esc(p.job_address)} 📍</a>` : ''}
-      ${p.start_date ? `<br>Start: ${new Date(String(p.start_date).slice(0, 10) + 'T12:00').toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}` : ''}
-      ${p.crew_scope ? `<br>Your part: ${esc(p.crew_scope)}` : ''}</div>
-    ${p.note ? `<div class="note ${p.important ? 'imp' : ''}">${p.important ? '<span class="tag">⚠ IMPORTANT</span>' : ''}${esc(p.note)}</div>` : ''}
-    ${p.files.length ? `<h3>Plans, PDFs &amp; pictures (${p.files.length})</h3><div class="files">${pdfs.concat(photos).map((f) => `<a href="${fileUrl(f)}" target="_blank" rel="noopener">${f.kind === 'photo' ? `<img src="${fileUrl(f)}" alt="" loading="lazy">` : '<div class="pdf">📄</div>'}<span>${esc(f.name)}</span></a>`).join('')}</div>
-      ${pdfs.length ? `<div class="printphotos"><div style="font-size:13px;color:#555">PDFs (open the link to view): ${pdfs.map((f) => esc(f.name)).join(', ')}</div></div>` : ''}
+    <div class="head"><div class="biz">${p.logo_url ? `<img src="${esc(p.logo_url)}" alt="">` : ''}<b>${esc(p.business_name)}</b>${p.location_phone ? `<div>${tt('Office:')} <a href="tel:${esc(p.location_phone)}">${esc(p.location_phone)}</a></div>` : ''}</div>
+      <div class="for"><h1>${tt('Job #{n}', { n: p.job_number })}</h1><div>${tt('For')} <b>${esc(p.crew_trade)}${p.crew_name ? ' · ' + esc(p.crew_name) : ''}</b></div>${p.crew_phase ? `<div>${tt('Phase:')} ${esc(p.crew_phase)}</div>` : ''}</div></div>
+    <div class="job"><span class="trx"><b>${esc(p.name)}</b>${p.description ? ' — ' + esc(p.description) : ''}</span>${tr(p.name + (p.description ? ' — ' + p.description : ''))}
+      ${p.customer_name ? `<br>${tt('Customer:')} ${esc(p.customer_name)}` : ''}
+      ${p.job_address ? `<br>${tt('Job site:')} <a href="${map}" target="_blank" rel="noopener">${esc(p.job_address)} 📍</a>` : ''}
+      ${p.start_date ? `<br>${tt('Start:')} ${new Date(String(p.start_date).slice(0, 10) + 'T12:00').toLocaleDateString(I18N.locale, { weekday: 'short', month: 'short', day: 'numeric' })}` : ''}
+      ${p.crew_scope ? `<br>${tt('Your part:')} <span class="trx">${esc(p.crew_scope)}</span>${tr(p.crew_scope)}` : ''}</div>
+    ${p.note ? `<div class="note ${p.important ? 'imp' : ''}">${p.important ? `<span class="tag">${tt('⚠ IMPORTANT')}</span>` : ''}<span class="trx">${esc(p.note)}</span>${tr(p.note)}</div>` : ''}
+    ${p.files.length ? `<h3>${esc(tt('Plans, PDFs & pictures ({n})', { n: p.files.length }))}</h3><div class="files">${pdfs.concat(photos).map((f) => `<a href="${fileUrl(f)}" target="_blank" rel="noopener">${f.kind === 'photo' ? `<img src="${fileUrl(f)}" alt="" loading="lazy">` : '<div class="pdf">📄</div>'}<span>${esc(f.name)}</span></a>`).join('')}</div>
+      ${pdfs.length ? `<div class="printphotos"><div style="font-size:13px;color:#555">${tt('PDFs (open the link to view):')} ${pdfs.map((f) => esc(f.name)).join(', ')}</div></div>` : ''}
       <div class="printphotos">${photos.map((f) => `<img src="${fileUrl(f)}" alt="">`).join('')}</div>` : ''}
-    ${p.parts.length ? `<h3>🧰 Parts to bring (${p.parts.length})</h3><table class="parts"><thead><tr><th style="width:34px"></th><th>Part</th><th style="text-align:right">Qty</th></tr></thead><tbody>
+    ${p.parts.length ? `<h3>${tt('🧰 Parts to bring ({n})', { n: p.parts.length })}</h3><table class="parts"><thead><tr><th style="width:34px"></th><th>${tt('Part')}</th><th style="text-align:right">${tt('Qty')}</th></tr></thead><tbody>
       ${p.parts.map((m) => `<tr><td><span class="box"></span></td><td>${esc(m.name)}${m.note ? `<small>${esc(m.note)}</small>` : ''}</td><td class="q">${m.qty}${m.unit ? ' ' + esc(m.unit) : ''}</td></tr>`).join('')}</tbody></table>` : ''}
-    ${p.materials.length ? `<h3>${p.parts.length ? 'Job material list' : 'Material list'}</h3><table><thead><tr><th>Item</th><th style="text-align:right">Qty</th></tr></thead><tbody>
+    ${p.materials.length ? `<h3>${tt(p.parts.length ? 'Job material list' : 'Material list')}</h3><table><thead><tr><th>${tt('Item')}</th><th style="text-align:right">${tt('Qty')}</th></tr></thead><tbody>
       ${p.materials.map((m) => `<tr><td>${esc(m.name)}</td><td class="q">${m.qty}</td></tr>`).join('')}</tbody></table>` : ''}
-    ${p.estimates.map((e) => `<h3>Material estimate: ${esc(e.name)}</h3>${e.summary ? `<div class="muted" style="color:#555;font-size:14px;margin-bottom:6px">${esc(e.summary)}</div>` : ''}
-      <table><thead><tr><th>Item</th><th style="text-align:right">Qty</th></tr></thead><tbody>${e.materials.map((m) => `<tr><td>${esc(m.name)}${m.notes ? `<small>${esc(m.notes)}</small>` : ''}</td><td class="q">${esc(m.qty)} ${esc(m.unit || '')}</td></tr>`).join('')}</tbody></table>`).join('')}
-    ${p.answers.map((a) => `<h3>Notes: ${esc(a.name)}</h3>${a.thread.map((x) => `<div class="qa"><b>${esc(x.q)}</b>${esc(x.a)}</div>`).join('')}`).join('')}
-    ${p.equip_on ? `<div class="rcpt" id="ebox"><h3>🔧 Equipment checks</h3><div id="eList"></div></div>` : ''}
-    ${p.photos_on ? `<div class="rcpt" id="pbox"><h3>📷 Progress photos</h3>
-      <div style="font-size:14px;color:#555">Show the office how the job is going. Snap a few photos and add a short note.</div>
+    ${p.estimates.map((e) => `<h3>${tt('Material estimate: {name}', { name: esc(e.name) })}</h3>${e.summary ? `<div class="muted" style="color:#555;font-size:14px;margin-bottom:6px">${esc(e.summary)}</div>` : ''}
+      <table><thead><tr><th>${tt('Item')}</th><th style="text-align:right">${tt('Qty')}</th></tr></thead><tbody>${e.materials.map((m) => `<tr><td>${esc(m.name)}${m.notes ? `<small>${esc(m.notes)}</small>` : ''}</td><td class="q">${esc(m.qty)} ${esc(m.unit || '')}</td></tr>`).join('')}</tbody></table>`).join('')}
+    ${p.answers.map((a) => `<h3>${tt('Notes: {name}', { name: esc(a.name) })}</h3>${a.thread.map((x) => `<div class="qa"><span class="trx"><b>${esc(x.q)}</b>${esc(x.a)}</span>${tr(x.a)}</div>`).join('')}`).join('')}
+    ${p.equip_on ? `<div class="rcpt" id="ebox"><h3>${tt('🔧 Equipment checks')}</h3><div id="eList"></div></div>` : ''}
+    ${p.photos_on ? `<div class="rcpt" id="pbox"><h3>${tt('📷 Progress photos')}</h3>
+      <div style="font-size:14px;color:#555">${tt('Show the office how the job is going. Snap a few photos and add a short note.')}</div>
       <input type="file" id="pCam" accept="image/*" capture="environment" hidden><input type="file" id="pPick" accept="image/*" multiple hidden>
-      <div class="pbtns"><button type="button" class="rbtn" id="pTake">📷 Take a photo</button><button type="button" class="rbtn2" id="pChoose">🖼 Choose photos</button></div>
+      <div class="pbtns"><button type="button" class="rbtn" id="pTake">${tt('📷 Take a photo')}</button><button type="button" class="rbtn2" id="pChoose">${tt('🖼 Choose photos')}</button></div>
       <div id="pQueue"></div>
       <div id="pList">${pList(p.my_photos)}</div></div>` : ''}
-    ${p.receipts_on ? `<div class="rcpt" id="rcpt"><h3>🧾 Receipts for this job</h3>
-      <div style="font-size:14px;color:#555">Bought parts or fuel for this job? Snap the receipt and it goes straight to the office.</div>
-      <button type="button" class="rbtn" id="rAdd">📸 Add a receipt</button><div id="rForm"></div>
+    ${p.receipts_on ? `<div class="rcpt" id="rcpt"><h3>${tt('🧾 Receipts for this job')}</h3>
+      <div style="font-size:14px;color:#555">${tt('Bought parts or fuel for this job? Snap the receipt and it goes straight to the office.')}</div>
+      <button type="button" class="rbtn" id="rAdd">${tt('📸 Add a receipt')}</button><div id="rForm"></div>
       <div id="rList">${rList(p.my_receipts)}</div></div>` : ''}
-    <div class="foot">Sent by ${esc(p.business_name)} · Questions? Call the office.</div>
+    <div class="foot">${tt('Sent by {biz} · Questions? Call the office.', { biz: esc(p.business_name) })}</div>
   </div>`;
-  document.getElementById('bar').hidden = false;
+  const bar = document.getElementById('bar');
+  bar.innerHTML = `${I18N.picker()}<button onclick="print()">${tt('🖨 Print / save as PDF')}</button>`; bar.hidden = false;
+  I18N.wire(); // picking a language reloads the page in it
+  translateButtons();
   receipts(p);
   progressPhotos(p);
   equipChecks(p);
