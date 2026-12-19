@@ -493,6 +493,7 @@
     #printArea .totals div { display: flex; justify-content: space-between; padding: 2px 0; }
     #printArea .totals .b { font-weight: 800; font-size: 16px; border-top: 2px solid #000; padding-top: 4px; }
   }
+  #langSlot .i18n-pill { border-color: rgba(255,255,255,.35); } #langSlot .i18n-btn { font-size: 13px; padding: 5px 7px 5px 11px; }
   .tr-btn { background: none; border: 0; padding: 0 0 0 6px; color: var(--accent, #1f6feb); font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; }
 </style>
 </head>
@@ -515,6 +516,7 @@
   <button class="dk" id="setupBtn" hidden>⚙ Workflow setup</button>
   <a href="/checkout">Checkout</a>
   <a href="/admin" id="manageLink" hidden>Manage</a>
+  <span id="langSlot" class="notranslate"></span>
   <span id="clock"></span>
   <button class="link" onclick="logout()">Log out</button>
 </header>
@@ -560,11 +562,15 @@
 
 <script src="/app.js"></script>
 <script src="/receipt-kit.js"></script>
+<script src="/i18n.js"></script>
+<script src="/i18n-board.js"></script>
 <script>
+// Dates and times in the board's language (fmtDateTime comes from app.js).
+if (I18N.lang !== 'en') fmtDateTime = (iso) => { if (!iso) return ''; const d = new Date(iso); return d.toLocaleDateString(I18N.locale, { month: 'short', day: 'numeric', year: 'numeric' }) + ' ' + d.toLocaleTimeString(I18N.locale, { hour: 'numeric', minute: '2-digit' }); };
 let me, isMgr = false, cols = [], jobs = [], products = [], openId = null, cur = null, rentalsOn = false, files = [], crewOpen = false;
 const usd = (c) => (c < 0 ? '-' : '') + '$' + (Math.abs(c || 0) / 100).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 const dollars = (c) => (c == null ? '' : (c / 100).toFixed(2));
-const shortDate = (d) => (d ? new Date(d.length === 10 ? d + 'T12:00:00' : d).toLocaleDateString([], { month: 'short', day: 'numeric' }) : '');
+const shortDate = (d) => (d ? new Date(d.length === 10 ? d + 'T12:00:00' : d).toLocaleDateString(I18N.locale, { month: 'short', day: 'numeric' }) : '');
 const METHOD = { cash: 'Cash', card: 'Card', check: 'Check', other: 'Other' };
 
 // ---------- small dialog helper ----------
@@ -593,7 +599,7 @@ function jumpDialog(j) {
     const f = openModal(`<h2>⏩ Move to…</h2>
       <p class="muted" style="margin-top:0">#${j.job_number} ${esc(j.name)} is in <b>${esc(cols[ci] ? cols[ci].name : '')}</b>. Pick where it goes:</p>
       <div class="jumplist">${cols.map((c, i) => `<button type="button" class="jumpto${i === ci ? ' here' : ''}" data-to="${i}" style="--c:${c.color}" ${i === ci ? 'disabled' : ''}>
-        <i></i><span>${i + 1}. ${esc(c.name)}</span><small>${i === ci ? 'here now' : i < ci ? '↩ back' : i - ci > 1 ? `⏩ skips ${i - ci - 1}` : 'next'}</small></button>`).join('')}</div>
+        <i></i><span>${i + 1}. <span data-tx="${esc(c.name)}">${esc(c.name)}</span></span><small>${i === ci ? 'here now' : i < ci ? '↩ back' : i - ci > 1 ? `⏩ skips ${i - ci - 1}` : 'next'}</small></button>`).join('')}</div>
       <label id="jmpLbl">Note (optional)</label>
       <textarea name="reason" rows="2" maxlength="500" placeholder="e.g. Emergency service call, customer approved by phone"></textarea>
       <div class="err" id="jmpErr" style="color:#ff8a8a;min-height:18px"></div>
@@ -681,16 +687,16 @@ function card(j, c, i) {
     ${vm ? `<div class="vmtag" title="“${esc(vm.said)}”">🎤 Moved by voice from ${esc(vm.from_name)}<small>by ${esc(vm.by)} · “${esc(vm.said)}”</small>
       <span class="vmb"><button class="vok" data-vok="${j.id}" title="Confirm the move">✔ Confirm</button><button class="vno" data-vno="${j.id}" title="Send it back to ${esc(vm.from_name)}">↩ Send back</button></span></div>` : ''}
     ${j.called_in ? `<div class="citag">🎤 Called in${j.called_in_by ? ' by ' + esc(j.called_in_by) : ''}${j.new_customer ? ' · <b>new customer</b>' : ''}</div>` : ''}
-    <div class="t"><span>#${j.job_number}</span>${esc(j.name)}</div>
+    <div class="t"><span>#${j.job_number}</span><span data-tx="${esc(j.name)}">${esc(j.name)}</span></div>
     ${j.priority === 'high' ? '<div class="flag">⚑ High</div>' : ''}
     ${!last && next && !j.called_in ? `<button class="nx" data-next="${j.id}" title="Move to ${esc(next.name)}">›</button>` : ''}
     ${j.back_reason ? `<div class="back" title="Moved back ${shortDate(j.back_at)}${j.back_by ? ' by ' + esc(j.back_by) : ''}">↩ Moved back: ${esc(j.back_reason)}</div>` : ''}
-    ${j.description ? `<div class="d">${esc(j.description.split('\n')[0])}</div>` : ''}
+    ${j.description ? `<div class="d" data-tx="${esc(j.description.split('\n')[0])}">${esc(j.description.split('\n')[0])}</div>` : ''}
     ${j.customer_name && j.customer_name !== j.name ? `<div class="d">👤 ${esc(j.customer_name)}</div>` : ''}
     ${moneyLines(j, i)}
     ${extra.map((x) => `<div class="m">${x}</div>`).join('')}
     ${j.progress > 0 && !last ? `<div class="m" style="display:flex;justify-content:space-between"><span></span><span>${j.progress}%</span></div><div class="bar"><i style="width:${j.progress}%"></i></div>` : ''}
-    ${btns.length && !j.called_in ? `<div class="chips">${btns.map((b) => `<button class="chip ${j.status_label === b.label ? 'on' : ''}" style="--b:${b.color || '#3b82f6'}" data-btn="${b.k}" data-jid="${j.id}">${esc(b.label)}</button>`).join('')}</div>` : ''}
+    ${btns.length && !j.called_in ? `<div class="chips">${btns.map((b) => `<button class="chip ${j.status_label === b.label ? 'on' : ''}" style="--b:${b.color || '#3b82f6'}" data-btn="${b.k}" data-jid="${j.id}"><span data-tx="${esc(b.label)}">${esc(b.label)}</span></button>`).join('')}</div>` : ''}
   </div>`;
 }
 // Cards sort themselves: by where their status button says (top, middle, bottom), then high priority first,
@@ -714,14 +720,14 @@ function renderBoard() {
   const inbox = shown.filter((j) => j.called_in);
   const showInbox = voiceOn() || inbox.length;
   $('#counts').innerHTML = `<span>${shown.length} Total</span>` + (showInbox ? `<span style="--c:${CALLED_IN.color}">${inbox.length} Called in</span>` : '') +
-    cols.map((c) => `<span style="--c:${c.color}">${shown.filter((j) => j.column_id === c.id && !j.called_in).length} ${esc(c.name)}</span>`).join('');
+    cols.map((c) => `<span style="--c:${c.color}">${shown.filter((j) => j.column_id === c.id && !j.called_in).length} <span data-tx="${esc(c.name)}">${esc(c.name)}</span></span>`).join('');
   $('#board').innerHTML = (showInbox ? `<section class="col inbox" data-col="called" style="--c:${CALLED_IN.color}">
       <div class="colhead"><div><b>📥 CALLED IN</b><small>${inbox.length} Job${inbox.length === 1 ? '' : 's'} • by voice, waiting to be checked</small></div></div>
       <div class="cards">${inbox.map((j) => card(j, cols[0], 0)).join('') || '<div class="empty">Jobs called in by voice show up here first.</div>'}</div></section>` : '') + cols.map((c, i) => {
     const list = sortCards(shown.filter((j) => j.column_id === c.id && !j.called_in), c);
     const nb = (c.buttons || []).filter((b) => b.enabled).length;
     return `<section class="col" data-col="${c.id}" style="${colVars(c)}">
-      <div class="colhead"><div><b>${i + 1}. ${esc(c.name.toUpperCase())}</b><small>${list.length} Job${list.length === 1 ? '' : 's'} • ${nb} Button${nb === 1 ? '' : 's'}</small></div>
+      <div class="colhead"><div><b>${i + 1}. <span data-tx="${esc(c.name.toUpperCase())}">${esc(c.name.toUpperCase())}</span></b><small>${list.length} Job${list.length === 1 ? '' : 's'} • ${nb} Button${nb === 1 ? '' : 's'}</small></div>
         ${isMgr && canF('workflow') ? `<button class="gear" data-gear="${c.id}" title="Column settings">⚙</button>` : ''}</div>
       <div class="cards">${list.map((j) => card(j, c, i)).join('') || '<div class="empty">No jobs</div>'}</div></section>`;
   }).join('');
@@ -845,7 +851,7 @@ const formVals = (f) => { const d = {}; for (const k of DRAFT_FIELDS) if (f[k]) 
   if (d.quoted != null && !(Number(String(d.quoted).replace(/[$,\s]/g, '')) > 0)) d.quoted = ''; /* the empty form shows 0.00 */
   if (f.tax_exempt) d.tax_exempt = !!f.tax_exempt.checked; if (f.progress) d.progress = f.progress.value; return d; };
 const hasContent = (d) => ['name', 'description', 'customer_name', 'customer_phone', 'po_number', 'job_address', 'quoted', 'crew', 'start_date', 'skip_note'].some((k) => d[k] && String(d[k]).trim()) || !!d.tax_exempt || d.priority === 'high';
-const draftWhen = (t) => { const d = new Date(t); const today = d.toDateString() === new Date().toDateString(); return (today ? 'today ' : shortDate(t) + ' ') + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
+const draftWhen = (t) => { const d = new Date(t); const today = d.toDateString() === new Date().toDateString(); return (today ? 'today ' : shortDate(t) + ' ') + d.toLocaleTimeString(I18N.locale, { hour: 'numeric', minute: '2-digit' }); };
 function drawNewJobBtn() {
   const b = $('#newJob'); if (!b) return;
   b.textContent = jobDraft ? '📝 Finish job' : '+ New job';
@@ -1175,11 +1181,11 @@ function renderTicket() {
   const i = j.column_index;
   $('#ticket').setAttribute('style', colVars(c));
   $('#tHead').innerHTML = `<button class="dk" onclick="closeTicket()">← Board</button>
-    <div class="tt"><span>#${j.job_number}</span>${esc(j.name)}</div>
-    <span class="colchip" style="--c:${c.color}">${esc(c.name)}</span>
+    <div class="tt"><span>#${j.job_number}</span><span data-tx="${esc(j.name)}">${esc(j.name)}</span></div>
+    <span class="colchip" style="--c:${c.color}"><span data-tx="${esc(c.name)}">${esc(c.name)}</span></span>
     ${j.priority === 'high' ? '<span class="flag" style="position:static">⚑ High</span>' : ''}
     ${j.back_reason ? `<span class="back" style="margin:0;max-width:340px" title="${esc(j.back_reason)}">↩ Moved back${j.back_by ? ' by ' + esc(j.back_by) : ''}: ${esc(j.back_reason)}</span>` : ''}
-    <div class="chips" style="margin:0">${btns.map((b) => `<button class="chip ${j.status_label === b.label ? 'on' : ''}" style="--b:${b.color || '#3b82f6'}" data-tbtn="${b.k}">${esc(b.label)}</button>`).join('')}</div>
+    <div class="chips" style="margin:0">${btns.map((b) => `<button class="chip ${j.status_label === b.label ? 'on' : ''}" style="--b:${b.color || '#3b82f6'}" data-tbtn="${b.k}"><span data-tx="${esc(b.label)}">${esc(b.label)}</span></button>`).join('')}</div>
     <div class="spacer" style="flex:1"></div>
     ${i > 0 && isMgr && !j.called_in ? '<button class="dk" id="tPrev">‹ Move back</button>' : ''}
     ${i < j.columns_count - 1 && !j.called_in ? `<button class="dk" id="tNext">Move to next ›</button>` : ''}
@@ -1293,7 +1299,7 @@ function renderTicket() {
     ${schedHtml(j)}
     <h3 style="margin-top:16px">Job details</h3>
     <div class="info">
-      ${j.description ? `<div><span class="trx">${esc(j.description).replace(/\n/g, '<br>')}</span>${trBtn(j.description)}</div>` : ''}
+      ${j.description ? `<div><span class="trx" data-tx="${esc(j.description)}" style="white-space:pre-line">${esc(j.description)}</span>${trBtn(j.description)}</div>` : ''}
       ${j.customer_name ? `<div><b>Customer</b>${esc(j.customer_name)}</div>` : ''}
       ${j.customer_phone ? `<div><b>Phone</b><a href="tel:${esc(j.customer_phone)}">${esc(j.customer_phone)}</a></div>` : ''}
       ${j.job_address ? `<div><b>Job site</b>${mapUrl ? `<a href="${mapUrl}" target="_blank" rel="noopener">${esc(j.job_address)}</a>` : esc(j.job_address)}</div>` : ''}
@@ -1303,7 +1309,7 @@ function renderTicket() {
       <div><b>Progress</b>${j.progress}%</div>
     </div>
     <h3 style="margin-top:16px">History</h3>
-    <div class="hist">${j.history.slice(0, 40).map((h) => `<div>${/^📝 Note/.test(h.action) ? `<span class="trx">${esc(h.action)}</span>${trBtn(h.action)}` : esc(h.action)}<small>${fmtDateTime(h.created_at)}${h.user_name ? ' · ' + esc(h.user_name) : ''}</small></div>`).join('')}</div>`;
+    <div class="hist">${j.history.slice(0, 40).map((h) => `<div><span class="trx" data-tx="${esc(h.action)}">${esc(h.action)}</span>${/^📝 Note/.test(h.action) ? trBtn(h.action) : ''}<small>${fmtDateTime(h.created_at)}${h.user_name ? ' · ' + esc(h.user_name) : ''}</small></div>`).join('')}</div>`;
   $('#payBtn').onclick = () => payDialog();
   $('#finishBtn').onclick = () => finishDialog();
   $('#tSide').onclick = (e) => {
@@ -2005,7 +2011,7 @@ function bbRender() {
         <button type="button" data-bb="save" class="${bb.dirty ? 'dirty' : ''}"><span>💾</span>Save</button><button type="button" data-bb="send"><span>📤</span>Send / Print</button>
         <button type="button" data-bb="close" class="bbx" title="Close">✕</button></div></div>
     <div class="bbmeta"><label>Project:</label><div class="bbbox">#${j.job_number} ${esc(j.name)}${j.customer_name ? ` <small>· ${esc(j.customer_name)}</small>` : ''}</div>
-      <label>Date:</label><div class="bbbox" style="max-width:190px">${new Date(j.created_at).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}</div></div>
+      <label>Date:</label><div class="bbbox" style="max-width:190px">${new Date(j.created_at).toLocaleDateString(I18N.locale, { month: 'short', day: 'numeric', year: 'numeric' })}</div></div>
     <div class="bbtablewrap"><table class="bbt"><thead><tr><th>#</th><th>Subcontractor / Scope</th><th class="n">Subcontractor Amount</th><th class="n">Your % Markup</th><th class="n">Your Markup</th><th class="n">Total (With Markup)</th><th></th></tr></thead>
       <tbody>${bb.rows.map((r, i) => `<tr class="${bb.sel.has(i) ? 'sel' : ''}${r.kind === 'product' ? ' prod' : ''}" data-i="${i}">
         <td class="num" data-selrow="${i}" title="Click to select">${i + 1}</td>
@@ -2381,7 +2387,7 @@ $('#aiBtn').onclick = () => claudeDialog();
 const aiOn = () => !!(me && me.features && me.features.ai_estimates);
 // v1.34 🌐 Translate on the ticket's description and notes (a Spanish or German note from the crew → English).
 const TR_TO = { en: 'English' }; const trTo = 'en';
-const trBtn = (txt) => (aiOn() && txt ? `<button type="button" class="tr-btn" data-tr="${esc(txt)}" title="Translate with Claude">🌐 ${trTo === 'en' ? 'Translate' : TR_TO[trTo]}</button>` : '');
+const trBtn = (txt) => (aiOn() && txt && I18N.lang === 'en' ? `<button type="button" class="tr-btn" data-tr="${esc(txt)}" title="Translate with Claude">🌐 ${trTo === 'en' ? 'Translate' : TR_TO[trTo]}</button>` : '');
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('.tr-btn'); if (!b) return;
   e.preventDefault(); e.stopPropagation();
@@ -2694,10 +2700,13 @@ function listen() {
     }, 250);
   };
 }
-function tick() { $('#clock').textContent = new Date().toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); }
+function tick() { $('#clock').textContent = new Date().toLocaleString(I18N.locale, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); }
 
 (async () => {
   me = await api('/api/me'); backupNag(me);
+  // 🌐 English / Español button (like the restaurant menu). One tap switches the board; ▾ picks Deutsch / Plautdietsch.
+  $('#langSlot').innerHTML = I18N.picker(); I18N.wire(); // switching reloads the board in the new language
+  I18N_BOARD.start({ url: '/api/translate' }); // board words now and on every redraw; job text by Claude (✨ add-on)
   if (!me.business) { location.href = '/admin#businesses'; return; }
   applyBrand(me.business);
   $('#bizName').textContent = me.business.name;
